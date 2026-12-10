@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>zh_CN</string>
+	<key>CFBundleDisplayName</key>
+	<string>HakoLink</string>
+	<key>CFBundleExecutable</key>
+	<string>lanshare</string>
+	<key>CFBundleIconFile</key>
+	<string>HakoLink.icns</string>
+	<key>CFBundleIdentifier</key>
+	<string>local.lanshare.desktop</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>HakoLink</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>@VERSION@</string>
+	<key>CFBundleVersion</key>
+	<string>@BUNDLE_BUILD@</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>允许在本地网内的设备下载共享文件，或通过接收链接上传文件。</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>将通过接收链接传来的文件保存到你的下载文件夹。</string>
+</dict>
+</plist>

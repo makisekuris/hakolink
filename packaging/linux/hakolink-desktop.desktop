@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=HakoLink
+Comment=Send and receive files on the local network
+Comment[zh_CN]=在局域网中发送和接收文件
+Exec=hakolink-desktop
+Icon=hakolink-desktop
+Terminal=false
+Categories=Network;FileTransfer;
+StartupWMClass=hakolink-desktop

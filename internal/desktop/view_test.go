@@ -1,0 +1,287 @@
+package desktop
+
+import (
+	"errors"
+	"math"
+	"net/netip"
+	"slices"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"lanshare/internal/buildinfo"
+	"lanshare/internal/history"
+	"lanshare/internal/lan"
+	"lanshare/internal/share"
+)
+
+func TestBrandHeadingAtMinimumSize(t *testing.T) {
+	a := &application{startErr: errors.New("service unavailable")}
+	view := ui.NewTester(a.view, 550, 420)
+	for _, dark := range []bool{false, true} {
+		view.SetDark(dark)
+		theme := desktopTheme(ui.LightTheme())
+		if dark {
+			theme = desktopTheme(ui.DarkTheme())
+		}
+		heading, ok := view.AccessByRole(ui.RoleHeading, appName)
+		if !ok || !containsInk(view, heading.Bounds, ui.Hex("#9F6844")) ||
+			!containsInk(view, heading.Bounds, ui.Hex("#525252")) ||
+			!containsInk(view, heading.Bounds, ui.Hex(lightBackground)) {
+			t.Fatalf("dark=%v: missing brand artwork or its light background in heading %+v", dark, heading)
+		}
+		failed, ok := view.AccessByRole(ui.RoleStatus, "启动失败")
+		if !ok || !containsInk(view, failed.Bounds, theme.SurfacePressed) {
+			t.Fatalf("dark=%v: failed listener should have a gray badge: %+v", dark, failed)
+		}
+		right := heading.Bounds.X + heading.Bounds.W
+		for _, name := range []string{"启动失败", "重试", "设置"} {
+			item, ok := view.Access(name)
+			if !ok || item.Offscreen || item.Bounds.W <= 0 || item.Bounds.X < right {
+				t.Fatalf("dark=%v: %q does not fit after x=%g: %+v", dark, name, right, item)
+			}
+			right = item.Bounds.X + item.Bounds.W
+		}
+		button, ok := view.AccessByRole(ui.RoleButton, "设置")
+		corner := ui.Rect{X: button.Bounds.X + 1, Y: button.Bounds.Y + 1, W: 1, H: 1}
+		if !ok || !button.Focusable || button.Bounds.W != button.Bounds.H ||
+			!containsInk(view, button.Bounds, theme.Text) || !containsInk(view, corner, theme.Background) ||
+			!containsInk(view, ui.Rect{X: 275, Y: 4, W: 1, H: 1}, theme.Background) {
+			t.Fatalf("dark=%v: settings icon or header background missing: %+v", dark, button)
+		}
+	}
+}
+
+func TestListenerHeaderLayoutAtMinimumSize(t *testing.T) {
+	a := &application{server: &share.Server{}, networkIssue: errors.New("interface unavailable")}
+	view := ui.NewTester(a.view, 550, 420)
+	for _, theme := range []*ui.Theme{desktopTheme(ui.LightTheme()), desktopTheme(ui.DarkTheme())} {
+		view.SetDark(theme.Dark)
+		status, ok := view.AccessByRole(ui.RoleStatus, "Listen on: 0")
+		if !ok || !containsInk(view, status.Bounds, theme.Background.Mix(theme.Success, .22)) {
+			t.Fatalf("dark=%v: running listener should have a green badge: %+v", theme.Dark, status)
+		}
+		divider, ok := view.AccessByRole(ui.RoleSeparator, "")
+		if !ok || !containsInk(view, divider.Bounds, theme.Border) {
+			t.Fatalf("dark=%v: missing header divider: %+v", theme.Dark, divider)
+		}
+	}
+	for _, bar := range []ui.TitleBar{
+		{},                                   // Full screen or no window buttons.
+		{Height: 28, Left: 72, Bottom: 20},   // macOS traffic lights.
+		{Height: 32, Right: 138, Bottom: 32}, // Windows caption buttons.
+		{Height: 48, Left: 48, Right: 96, Bottom: 48}, // GTK buttons on both sides.
+	} {
+		view.SetTitleBar(bar)
+		heading, hasHeading := view.AccessByRole(ui.RoleHeading, appName)
+		version, hasVersion := view.Find("v" + buildinfo.Version())
+		status, hasStatus := view.AccessByRole(ui.RoleStatus, "Listen on: 0")
+		note, hasNote := view.Find("(部分网络不可用)")
+		settings, hasSettings := view.AccessByRole(ui.RoleButton, "设置")
+		divider, hasDivider := view.AccessByRole(ui.RoleSeparator, "")
+		tab, hasTab := view.AccessByRole(ui.RoleTab, "共享文件")
+		if !hasHeading || !hasVersion || !hasStatus || !hasNote || !hasSettings || !hasDivider || !hasTab {
+			t.Fatalf("title bar %+v: missing header controls: %v", bar, view.Texts())
+		}
+		brand, listener, button := heading.Bounds, status.Bounds, settings.Bounds
+		versionGap := version.X - (brand.X + brand.W)
+		noteGap := note.X - (listener.X + listener.W)
+		settingsGap := button.X - (note.X + note.W)
+		listenerCenter := listener.Y + listener.H/2
+		settingsCenter := button.Y + button.H/2
+		if brand.X != 32 || button.X+button.W != 550-32 || min(brand.Y, version.Y, listener.Y, button.Y) < bar.Bottom ||
+			listener.X <= version.X+version.W || math.Abs(float64(versionGap-10)) > .5 ||
+			math.Abs(float64(noteGap-10)) > .5 || math.Abs(float64(settingsGap-10)) > .5 ||
+			math.Abs(float64(listenerCenter-settingsCenter)) > .5 {
+			t.Fatalf("title bar %+v: heading %v, version %v, listener %v, network note %v, settings %v", bar, brand, version, listener, note, button)
+		}
+		line := divider.Bounds
+		if line.X != brand.X || line.X+line.W != button.X+button.W ||
+			line.Y <= max(brand.Y+brand.H, button.Y+button.H) || line.Y+line.H >= tab.Bounds.Y {
+			t.Fatalf("title bar %+v: divider %v between header %v, %v and tabs %v", bar, line, brand, button, tab.Bounds)
+		}
+	}
+	view.Key(0, ui.KeyTab)
+	if !view.Focused("设置") {
+		t.Fatal("the settings button did not take keyboard focus")
+	}
+	view.Key(0, ui.KeyEnter)
+	if !a.settingsOpen {
+		t.Fatal("the settings button did not open the dialog with Enter")
+	}
+}
+
+func TestSettingsAtMinimumSize(t *testing.T) {
+	dir := t.TempDir()
+	a := &application{preferredPort: share.DefaultPort, receive: receiveControls{directory: dir}}
+	view := ui.NewTester(a.view, 550, 420)
+	click := func(name string) {
+		t.Helper()
+		if err := view.Click(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if view.HasText("首选 HTTP 端口") || view.HasText("选择文件夹…") || view.HasText(dir) {
+		t.Fatalf("home exposes configuration: %v", view.Texts())
+	}
+	click("设置")
+	if _, ok := view.AccessByRole(ui.RoleDialog, "设置"); !ok || !view.HasText(dir) {
+		t.Fatalf("missing settings dialog: %v", view.Texts())
+	}
+	click("首选 HTTP 端口")
+	view.Key(ui.Cmd, ui.KeyA)
+	view.Type("65536")
+	click("保存设置")
+	if !a.settingsOpen || a.preferredPort != share.DefaultPort || !view.HasText("首选端口必须是 1 到 65535 之间的整数。") {
+		t.Fatalf("invalid port accepted or not explained: %v", view.Texts())
+	}
+	click("取消")
+	click("设置")
+	if a.form.port != strconv.Itoa(int(share.DefaultPort)) || a.form.issue != "" {
+		t.Fatalf("settings did not discard invalid edit: %+v", a.form)
+	}
+	click("保存设置")
+	stopped, ok := view.AccessByRole(ui.RoleStatus, "网络服务未启动")
+	if a.settingsOpen || a.server != nil || !ok || !containsInk(view, stopped.Bounds, desktopTheme(ui.LightTheme()).SurfacePressed) {
+		t.Fatalf("unchanged settings affected the service: %v", view.Texts())
+	}
+}
+
+func TestQueueAcceptsFileDrags(t *testing.T) {
+	var files []share.Share
+	a := &application{}
+	view := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Fill().Padding(22, 24).Children(func() {
+			a.fileQueue(c, files)
+		})
+	}, 550, 420)
+	check := func(x, y float32, want bool) {
+		t.Helper()
+		if got := view.DragFiles(x, y); got != want {
+			t.Fatalf("queue accepts drag at (%g, %g): got %t, want %t", x, y, got, want)
+		}
+		view.DragFilesOut()
+	}
+	check(275, 200, false)
+	a.server = &share.Server{}
+	view.Frame()
+	check(275, 200, true)
+	check(8, 200, false)
+	a.picking = true
+	view.Frame()
+	check(275, 200, false)
+	a.picking = false
+	files = []share.Share{{File: history.File{Path: "/tmp/图纸.pdf", Name: "图纸.pdf"}}}
+	view.Frame()
+	name, ok := view.Find("图纸.pdf")
+	if !ok {
+		t.Fatalf("missing file card: %v", view.Texts())
+	}
+	check(name.X+name.W/2, name.Y+name.H/2, true)
+}
+
+func TestRevokedFileKeepsActiveReaders(t *testing.T) {
+	file := share.Share{
+		File: history.File{Path: "/tmp/图纸.pdf", Name: "图纸.pdf", Size: 4096},
+		ID:   "test", LinkPath: "/s/test",
+		Completed: 2, BytesSent: 3584,
+		Active: []share.Transfer{{
+			IP: "192.168.100.211", BytesSent: 1536, TotalBytes: 2048, StartedAt: time.Unix(1, 0),
+		}},
+	}
+	a := &application{server: &share.Server{}}
+	network := lan.Address{Prefix: netip.MustParsePrefix("192.168.1.7/24"), Interface: "en0", Label: "Wi-Fi"}
+	link := share.Link{Network: network, URL: "http://192.168.1.7:8080/s/test"}
+	view := ui.NewTester(func(c *ui.Context) {
+		c.SetTheme(desktopTheme(c.Theme()))
+		ui.Column(c).Fill().Padding(22, 24).Children(func() {
+			ui.List(c, nil, 1, func(int) { a.file(c, file) }).Grow(1)
+		})
+		if a.links.open {
+			a.shareLinks(c, func(path string) []share.Link {
+				if path == file.LinkPath && !file.Revoked {
+					return []share.Link{link}
+				}
+				return nil
+			})
+		}
+	}, 550, 420)
+	checkProgress := func() {
+		t.Helper()
+		tr := file.Active[0]
+		ip, hasIP := view.Find(tr.IP)
+		counts, hasCounts := view.Find("1.5 KiB / 2.0 KiB (75%)")
+		started, hasTime := view.Find(tr.StartedAt.Local().Format("15:04:05 开始"))
+		bar, hasBar := view.AccessByRole(ui.RoleProgress, tr.IP+" 的下载进度")
+		if !hasIP || !hasCounts || !hasTime || !hasBar || bar.Now != .75 {
+			t.Fatalf("missing request progress: %v, bar %+v", view.Texts(), bar)
+		}
+		if ip.X+ip.W > counts.X || counts.X+counts.W > started.X || started.X+started.W > 550 ||
+			counts.Y >= ip.Y+ip.H || ip.Y >= counts.Y+counts.H ||
+			bar.Bounds.Y < ip.Y+ip.H || bar.Bounds.W < started.X+started.W-ip.X || bar.Bounds.H <= 0 {
+			t.Fatalf("reader row layout: IP %v, progress %v, start %v, bar %v", ip, counts, started, bar.Bounds)
+		}
+	}
+	checkProgress()
+	toggleName := "共享 " + file.Name
+	toggle, ok := view.AccessByRole(ui.RoleToggleButton, toggleName)
+	theme := desktopTheme(ui.LightTheme())
+	if !ok || !toggle.Checked || toggle.Disabled || !view.HasText("共享中") ||
+		!containsInk(view, toggle.Bounds, theme.Background.Mix(theme.Success, .28)) {
+		t.Fatalf("published file toggle: %+v", toggle)
+	}
+	name, named := view.Find(file.Name)
+	action, ok := view.AccessByRole(ui.RoleButton, "分享 / 复制 图纸.pdf 的链接")
+	if !ok || !named || name.W < 54 || action.Bounds.X < name.X+name.W || toggle.Bounds.X < action.Bounds.X+action.Bounds.W {
+		t.Fatalf("file, copy action and toggle do not fit: %v, %v, %v", name, action.Bounds, toggle.Bounds)
+	}
+	if err := view.Click(action.Name); err != nil {
+		t.Fatal(err)
+	}
+	button, ok := view.AccessByRole(ui.RoleButton, "复制 192.168.1.7 的链接")
+	if !ok || !button.Focusable || !view.HasText(link.URL) || !view.HasText("下载链接 · "+file.Name) {
+		t.Fatalf("link copy is not keyboard accessible: %+v", button)
+	}
+	if err := view.Click(button.Name); err != nil {
+		t.Fatal(err)
+	}
+	if got := view.Clipboard(); got != link.URL {
+		t.Fatalf("copied %q, want %q", got, link.URL)
+	}
+	file.Revoked = true
+	view.Frame()
+	checkProgress()
+	off, ok := view.AccessByRole(ui.RoleToggleButton, toggleName)
+	if !ok || off.Checked || off.Disabled || !view.HasText("未共享") || view.HasText("共享中") ||
+		off.Bounds != toggle.Bounds || !containsInk(view, off.Bounds, theme.SurfacePressed) {
+		t.Fatalf("revoked file toggle: %+v, previously %+v", off, toggle)
+	}
+	texts := view.Texts()
+	if a.links.open || slices.Contains(texts, link.URL) || slices.Contains(texts, shareLinksLabel) || slices.Contains(texts, "撤销") {
+		t.Fatal("the revoked link still offers sharing actions")
+	}
+}
+
+func TestProgressAtCompletionBoundary(t *testing.T) {
+	const large = 1 << 60
+	for _, tt := range []struct {
+		name        string
+		sent, total uint64
+		text        string
+	}{
+		{"empty", 0, 0, "0 B / 0 B (100%)"},
+		{"one byte left", large - 1, large, "1.0 EiB / 1.0 EiB (99%)"},
+		{"complete", large, large, "1.0 EiB / 1.0 EiB (100%)"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			tr := share.Transfer{IP: "127.0.0.1", BytesSent: tt.sent, TotalBytes: tt.total}
+			view := ui.NewTester(func(c *ui.Context) { transferRow(c, tr) }, 500, 80)
+			bar, ok := view.AccessByRole(ui.RoleProgress, tr.IP+" 的下载进度")
+			if !ok || !view.HasText(tt.text) || (bar.Now == 1) != (tt.sent == tt.total) {
+				t.Fatalf("unexpected progress: %v, bar value %g", view.Texts(), bar.Now)
+			}
+		})
+	}
+}

@@ -1,0 +1,218 @@
+package share
+
+import (
+	"bufio"
+	"encoding/json"
+	"errors"
+	"io"
+	"log"
+	"mime"
+	"net"
+	"net/http"
+	"os"
+	"strings"
+	"time"
+
+	"lanshare/web"
+)
+
+const (
+	maxReceiveMisses   = 8 // Per peer per minute across all receive links.
+	maxReceiveRequests = 4
+	receiveReadTimeout = 10 * time.Minute
+)
+
+func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
+	path := r.URL.EscapedPath()
+	if !strings.HasPrefix(path, receivePrefix) {
+		s.serveFile(w, r)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	ip, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		ip = r.RemoteAddr
+	}
+	session, status := s.authorizeReceive(path, ip, r.Method)
+	if status != http.StatusOK {
+		if status == http.StatusTooManyRequests {
+			w.Header().Set("Retry-After", "60")
+		}
+		http.Error(w, http.StatusText(status), status)
+		return
+	}
+	switch r.Method {
+	case http.MethodGet, http.MethodHead:
+		web.ServeReceivePage(w, r, session.MaxBytes, session.ExpiresAt)
+	case http.MethodPost:
+		defer func() {
+			s.mu.Lock()
+			session.inFlight--
+			s.mu.Unlock()
+			s.inFlight.Done()
+		}()
+		s.receiveFile(w, r, session, ip)
+	default:
+		w.Header().Set("Allow", "GET, HEAD, POST")
+		http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
+	}
+}
+
+// Rate-limit before checking the key once a peer has used its guesses, so a
+// throttled peer cannot distinguish the correct key. Only the socket peer
+// identifies the sender on this direct LAN listener.
+func (s *Server) authorizeReceive(path, ip, method string) (*receiveSession, int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed || len(s.inbox.sessions) == 0 {
+		return nil, http.StatusNotFound
+	}
+	now := time.Now()
+	if !now.Before(s.inbox.guessWindow) {
+		s.inbox.misses = make(map[string]int)
+		s.inbox.guessWindow = now.Add(time.Minute)
+	}
+	if s.inbox.misses[ip] >= maxReceiveMisses {
+		return nil, http.StatusTooManyRequests
+	}
+	session := s.inbox.byPath[path]
+	if session == nil {
+		s.inbox.misses[ip]++
+		return nil, http.StatusNotFound
+	}
+	if !s.inbox.isOpen(session, now) {
+		return nil, http.StatusNotFound
+	}
+	if method == http.MethodPost {
+		if session.inFlight >= maxReceiveRequests {
+			return nil, http.StatusTooManyRequests
+		}
+		session.inFlight++
+		s.inFlight.Add(1)
+	}
+	return session, http.StatusOK
+}
+
+type receiveReader struct {
+	controller *http.ResponseController
+	body       io.Reader
+	deadline   time.Time // The first read also observes the link's expiry, if set.
+}
+
+// Limit a stalled read without imposing a total deadline on a large file.
+func (r *receiveReader) Read(p []byte) (int, error) {
+	err := r.controller.SetReadDeadline(r.deadline)
+	if err != nil && !errors.Is(err, http.ErrNotSupported) {
+		return 0, err
+	}
+	n, err := r.body.Read(p)
+	r.deadline = time.Now().Add(receiveReadTimeout)
+	return n, err
+}
+
+func (s *Server) receiveFile(w http.ResponseWriter, r *http.Request, session *receiveSession, ip string) {
+	if origin := r.Header.Get("Origin"); origin != "" {
+		local, ok := r.Context().Value(http.LocalAddrContextKey).(*net.TCPAddr)
+		if !ok || origin != endpointURL(local.AddrPort(), "") {
+			http.Error(w, "Forbidden", http.StatusForbidden)
+			return
+		}
+	}
+	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mediaType != "application/octet-stream" {
+		http.Error(w, "Expected application/octet-stream", http.StatusUnsupportedMediaType)
+		return
+	}
+	name := r.URL.Query().Get("name")
+	if !validReceiveName(name) {
+		http.Error(w, "Invalid file name", http.StatusBadRequest)
+		return
+	}
+	if r.ContentLength > session.MaxBytes {
+		http.Error(w, "File too large", http.StatusRequestEntityTooLarge)
+		return
+	}
+
+	firstDeadline := time.Now().Add(receiveReadTimeout)
+	if !session.ExpiresAt.IsZero() && session.ExpiresAt.Before(firstDeadline) {
+		firstDeadline = session.ExpiresAt
+	}
+	body := bufio.NewReader(&receiveReader{
+		controller: http.NewResponseController(w), body: r.Body, deadline: firstDeadline,
+	})
+	// Arrival of headers alone cannot keep the link open or trigger a notification.
+	_, err = body.Peek(1)
+	s.mu.Lock()
+	now := time.Now()
+	if !s.inbox.isOpen(session, now) {
+		s.mu.Unlock()
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil && (!errors.Is(err, io.EOF) || r.ContentLength > 0) {
+		s.mu.Unlock()
+		if errors.Is(err, os.ErrDeadlineExceeded) {
+			http.Error(w, "Request Timeout", http.StatusRequestTimeout)
+			return
+		}
+		http.Error(w, "Incomplete upload", http.StatusBadRequest)
+		return
+	}
+	s.inbox.lastFileID++
+	started := ReceivedFile{
+		ID:   s.inbox.lastFileID,
+		Name: name, Directory: session.Directory, IP: ip, StartedAt: now,
+		Total: r.ContentLength, Status: ReceiveActive,
+	}
+	fileIndex := len(session.Files)
+	session.Files = append(session.Files, started)
+	s.inbox.revision++
+	s.mu.Unlock()
+	if session.onStart != nil {
+		session.onStart(started)
+	}
+	savedName, err := saveReceived(r.Context(), session.Directory, name, body, r.ContentLength, session.MaxBytes, func(delta int64) error {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		session.Files[fileIndex].Bytes += delta
+		s.inbox.revision++
+		if s.closed {
+			return net.ErrClosed
+		}
+		return nil
+	})
+	s.mu.Lock()
+	file := &session.Files[fileIndex]
+	if err != nil {
+		file.Status, file.Error = ReceiveFailed, err.Error()
+	} else {
+		file.Status, file.SavedName = ReceiveSaved, savedName
+	}
+	file.FinishedAt = time.Now()
+	size := file.Bytes
+	s.inbox.revision++
+	s.mu.Unlock()
+	if err != nil {
+		status := http.StatusInternalServerError
+		switch {
+		case errors.Is(err, errReceiveTooLarge):
+			status = http.StatusRequestEntityTooLarge
+		case errors.Is(err, os.ErrDeadlineExceeded):
+			status = http.StatusRequestTimeout
+		case errors.Is(err, errReceiveInput):
+			status = http.StatusBadRequest
+		}
+		http.Error(w, http.StatusText(status), status)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(http.StatusCreated)
+	if err := json.NewEncoder(w).Encode(struct {
+		Name string `json:"name"`
+		Size int64  `json:"sizeBytes"`
+	}{savedName, size}); err != nil {
+		log.Printf("发送上传回执失败：%v", err)
+	}
+}

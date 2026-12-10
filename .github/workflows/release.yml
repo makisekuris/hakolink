@@ -1,0 +1,114 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    if: ${{ !github.event.deleted }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Validate the release tag
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          component='(0|[1-9][0-9]*)'
+          tag_pattern="^v${component}[.]${component}[.]${component}(-(alpha|beta|rc)[.]${component})?$"
+          if [[ ! "$RELEASE_TAG" =~ $tag_pattern ]]; then
+            printf 'Expected vMAJOR.MINOR.PATCH with an optional -(alpha|beta|rc).N suffix, got %s.\n' "$RELEASE_TAG" >&2
+            exit 1
+          fi
+
+          version=$(awk 'NF { print $1; exit }' internal/buildinfo/VERSION)
+          if [[ "$RELEASE_TAG" != "v$version" ]]; then
+            printf 'Tag %s must match v%s from internal/buildinfo/VERSION.\n' "$RELEASE_TAG" "$version" >&2
+            exit 1
+          fi
+
+  ci:
+    needs: validate
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: ci
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download CI packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: build-*
+          merge-multiple: true
+          path: release-assets
+
+      - name: Verify packages and publish the release
+        shell: bash
+        working-directory: release-assets
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          assets=()
+          for platform in darwin linux windows; do
+            extension=zip
+            if [[ "$platform" == linux ]]; then
+              extension=tar.gz
+            fi
+            for architecture in amd64 arm64; do
+              asset="hakolink-${RELEASE_TAG}-desktop-${platform}-${architecture}.${extension}"
+              if [[ ! -f "$asset" || ! -s "$asset" ]]; then
+                printf 'Missing or empty release package %s.\n' "$asset" >&2
+                exit 1
+              fi
+              assets+=("$asset")
+            done
+          done
+
+          shopt -s dotglob
+          downloaded=(*)
+          if (( ${#downloaded[@]} != ${#assets[@]} )); then
+            printf 'Expected %d release packages, found %d entries.\n' "${#assets[@]}" "${#downloaded[@]}" >&2
+            exit 1
+          fi
+          sha256sum "${assets[@]}" > SHA256SUMS
+
+          release_flags=()
+          if [[ "$RELEASE_TAG" == *-* ]]; then
+            release_flags=(--prerelease --latest=false)
+          fi
+
+          # Listing releases includes drafts and distinguishes a missing release from an API error.
+          release_status=$(gh api --paginate 'repos/{owner}/{repo}/releases?per_page=100' |
+            jq -r --arg tag "$RELEASE_TAG" '.[] | select(.tag_name == $tag) | .draft')
+          case "$release_status" in
+            false)
+              printf 'Release %s is already published.\n' "$RELEASE_TAG"
+              exit 0
+              ;;
+            true) ;;
+            '') gh release create "$RELEASE_TAG" --draft --verify-tag --generate-notes "${release_flags[@]}" ;;
+            *)
+              printf 'Expected at most one GitHub Release for %s.\n' "$RELEASE_TAG" >&2
+              exit 1
+              ;;
+          esac
+
+          # Refresh matching draft assets so all files match this run's checksums.
+          gh release upload "$RELEASE_TAG" "${assets[@]}" SHA256SUMS --clobber
+          gh release edit "$RELEASE_TAG" --draft=false --tag "$RELEASE_TAG" --verify-tag "${release_flags[@]}"

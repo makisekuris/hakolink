@@ -1,0 +1,93 @@
+// Package history keeps local file shares and the terminal HTTP download attempts for each file.
+package history
+
+import "time"
+
+type File struct {
+	Path       string    `json:"path"`
+	Name       string    `json:"name"`
+	Identity   string    `json:"identity"`
+	Size       int64     `json:"size"`
+	CreatedAt  time.Time `json:"createdAt"`
+	ModifiedAt time.Time `json:"modifiedAt"`
+	SharedAt   time.Time `json:"sharedAt"`
+}
+
+func (f File) sameVersion(other File) bool {
+	return f.Path == other.Path && f.Identity == other.Identity && f.Size == other.Size &&
+		f.CreatedAt.Equal(other.CreatedAt) && f.ModifiedAt.Equal(other.ModifiedAt)
+}
+
+type Status string
+
+const (
+	Completed      Status = "completed"
+	Interrupted    Status = "interrupted"
+	Stopped        Status = "stopped"
+	SourceModified Status = "source_modified"
+)
+
+type Attempt struct {
+	IP         string    `json:"ip"`
+	UserAgent  string    `json:"userAgent"`
+	StartedAt  time.Time `json:"startedAt"`
+	EndedAt    time.Time `json:"endedAt"`
+	BytesSent  uint64    `json:"bytesSent"`
+	TotalBytes uint64    `json:"totalBytes"`
+	Offset     int64     `json:"offset"` // Negative for suffix or multipart requests.
+	Status     Status    `json:"status"`
+}
+
+func (a Attempt) sameClient(other Attempt) bool {
+	return a.IP == other.IP && a.UserAgent == other.UserAgent
+}
+
+type Download struct {
+	ID       string    `json:"id"`
+	File     File      `json:"file"`
+	Attempts []Attempt `json:"attempts"` // Oldest first.
+	// Contiguous bytes sent from the first offset, counting overlapping retries once.
+	// A standalone suffix or multipart response uses its recorded response bytes.
+	CoveredBytes uint64 `json:"-"`
+}
+
+// CoveredWith includes a live or terminal attempt in the unique byte count.
+func (d Download) CoveredWith(offset int64, sent uint64) uint64 {
+	if len(d.Attempts) != 0 {
+		if first := d.Attempts[0].Offset; first >= 0 && offset > first {
+			sent += uint64(offset - first)
+		}
+	}
+	return max(d.CoveredBytes, sent)
+}
+
+// A resume may restart inside the bytes already sent or at the next byte.
+func (d *Download) coversOffset(offset int64) bool {
+	if len(d.Attempts) == 0 {
+		return false
+	}
+	first := d.Attempts[0].Offset
+	return first >= 0 && offset > first && uint64(offset-first) <= d.CoveredBytes
+}
+
+type Summary struct {
+	File      File
+	Completed uint64
+	BytesSent uint64 // Actual response bytes, including bytes sent again after a retry.
+}
+
+type fileHistory struct {
+	File      File        `json:"file"`
+	Downloads []*Download `json:"downloads,omitempty"`
+	completed uint64
+	bytesSent uint64
+}
+
+// All derived counters can be rebuilt from the terminal attempts on disk.
+func (f *fileHistory) count(d *Download, a Attempt) {
+	f.bytesSent += a.BytesSent
+	if a.Status == Completed {
+		f.completed++
+	}
+	d.CoveredBytes = d.CoveredWith(a.Offset, a.BytesSent)
+}

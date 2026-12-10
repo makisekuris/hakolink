@@ -1,0 +1,85 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  test:
+    name: Test on ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, macos-26]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Run Go tests
+        run: go test ./...
+      - name: Run Go vet
+        if: runner.os == 'Linux'
+        run: go vet ./...
+      - name: Run Go race tests
+        if: runner.os == 'Linux'
+        run: go test -race ./...
+
+  build:
+    name: Build desktop for ${{ matrix.goos }}-${{ matrix.goarch }}
+    needs: test
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        goos: [darwin, linux, windows]
+        goarch: [amd64, arm64]
+        include:
+          - goos: darwin
+            runner: macos-26
+          - goos: linux
+            runner: ubuntu-24.04
+          - goos: windows
+            runner: ubuntu-24.04
+    env:
+      TARGET_OS: ${{ matrix.goos }}
+      TARGET_ARCH: ${{ matrix.goarch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Build desktop app
+        run: make desktop GOOS="$TARGET_OS" GOARCH="$TARGET_ARCH"
+      - name: Package desktop app
+        id: package
+        run: |
+          archive_dir=$(mktemp -d "$RUNNER_TEMP/hakolink-packages.XXXXXX")
+          bash .github/scripts/package.sh "$TARGET_OS" "$TARGET_ARCH" dist "$archive_dir"
+          printf 'path=%s\n' "$archive_dir" >> "$GITHUB_OUTPUT"
+      - name: Upload desktop package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: build-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: ${{ steps.package.outputs.path }}
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true

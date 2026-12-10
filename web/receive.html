@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>上传文件 · HakoLink</title>
+    <link rel="icon" type="image/svg+xml" href="{{.Favicon}}">
+    <style>{{template "receive.css"}}</style>
+  </head>
+  <body>
+    <main class="card">
+      <header>
+        <div class="card-heading">
+          <h1>上传文件</h1>
+        </div>
+        <p id="upload-limit">最多 1 个文件 ，最大 <span id="max-size">{{.MaxBytes}} B</span>。</p>
+        <p class="deadline-row">
+          {{if .ExpiresAt}}
+          <span id="upload-deadline">链接将失效于 <time id="expires-at" datetime="{{.ExpiresAt}}">{{.DeadlineLabel}}</time> </span>
+          <span id="countdown" role="timer"></span>
+          {{else}}
+          <span id="upload-deadline">链接不会自动失效</span>
+          {{end}}
+        </p>
+      </header>
+
+      <form id="upload-form" method="post" data-max-bytes="{{.MaxBytes}}"{{if .ExpiresAt}} data-server-now-ms="{{.ServerNowMS}}"{{end}}>
+        <input class="visually-hidden" id="file" name="file" type="file" aria-labelledby="choose" aria-describedby="upload-limit upload-deadline status" required disabled>
+        <label class="dropzone" id="dropzone" for="file">
+          <span class="upload-icon" aria-hidden="true">↑</span>
+          <span class="drop-title">将文件拖到这里</span>
+          <span class="choose" id="choose">选择文件</span>
+        </label>
+        <noscript><p>请启用浏览器的 JavaScript 后刷新此页，即可上传文件。</p></noscript>
+      </form>
+
+      <section class="transfer" id="transfer" aria-label="本次上传" hidden>
+        <div class="file-row">
+          <div class="file-details">
+            <strong id="file-name" dir="auto"></strong>
+            <span id="file-size"></span>
+          </div>
+          <button id="cancel" type="button" hidden>取消</button>
+        </div>
+        <div class="progress-row">
+          <progress id="progress" max="100" value="0" aria-label="上传进度"></progress>
+          <span id="percent" aria-hidden="true"></span>
+        </div>
+        <dl class="upload-stats" id="upload-stats" hidden>
+          <div><dt>上传速度</dt><dd id="upload-speed"></dd></div>
+          <div><dt>预计剩余</dt><dd id="upload-eta"></dd></div>
+        </dl>
+      </section>
+      <p id="status" role="status"></p>
+    </main>
+    <footer>
+      <img class="wordmark" src="{{.Wordmark}}" alt="HakoLink" width="93" height="24">
+    </footer>
+
+    <script>{{template "receive.js"}}</script>
+  </body>
+</html>

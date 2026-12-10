@@ -1,0 +1,241 @@
+package share
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"lanshare/internal/history"
+)
+
+const contentCheckInterval = 250 * time.Millisecond
+
+func (s *Server) serveFile(out http.ResponseWriter, r *http.Request) {
+	id, ok := strings.CutPrefix(r.URL.EscapedPath(), downloadPrefix)
+	if !ok || id == "" {
+		http.NotFound(out, r)
+		return
+	}
+	s.mu.Lock()
+	f := s.files[id]
+	if f == nil || f.share.Revoked {
+		s.mu.Unlock()
+		http.NotFound(out, r)
+		return
+	}
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		s.mu.Unlock()
+		out.Header().Set("Allow", "GET, HEAD")
+		http.Error(out, "Method Not Allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	f.refs++
+	s.inFlight.Add(1)
+	s.mu.Unlock()
+
+	w := &downloadWriter{ResponseWriter: out, server: s, file: f, request: r}
+	defer w.release()
+	s.checkSource(f)
+	s.mu.Lock()
+	revoked, unavailable := f.share.Revoked, f.share.Source.Kind == SourceUnavailable
+	s.mu.Unlock()
+	if revoked {
+		http.NotFound(out, r)
+		return
+	}
+	if unavailable {
+		http.Error(out, http.StatusText(http.StatusServiceUnavailable), http.StatusServiceUnavailable)
+		return
+	}
+	if r.Method == http.MethodGet {
+		ip, _, err := net.SplitHostPort(r.RemoteAddr)
+		if err != nil {
+			ip = r.RemoteAddr
+		}
+		w.reader = &Transfer{IP: ip, StartedAt: time.Now()}
+		stopInterrupt := w.interruptOnChange()
+		defer stopInterrupt()
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "no-store")
+	content := io.NewSectionReader(f.file, 0, f.share.Size)
+	http.ServeContent(w, r, f.share.Name, f.share.ModifiedAt, content)
+	// ServeContent ignores io.CopyN's error. Abort the HTTP stream instead of
+	// letting net/http flush a buffered body or signal orderly completion.
+	if w.body && (w.sourceFailed || !w.checkContent()) {
+		panic(http.ErrAbortHandler)
+	}
+	if w.active && !w.writeFailed && w.reader.BytesSent == w.reader.TotalBytes {
+		// Flush catches failures on short responses still in net/http's buffer.
+		err := http.NewResponseController(out).Flush()
+		if f.contentChanged.Err() != nil {
+			panic(http.ErrAbortHandler)
+		}
+		w.complete = err == nil || errors.Is(err, http.ErrNotSupported)
+	}
+}
+
+type downloadWriter struct {
+	http.ResponseWriter
+	server       *Server
+	file         *sharedFile
+	request      *http.Request
+	reader       *Transfer
+	body         bool
+	active       bool
+	writeFailed  bool
+	sourceFailed bool
+	nextCheck    time.Time
+	complete     bool
+}
+
+// A slow peer may already be blocking a socket write when another request or
+// the periodic check detects an edit. The deadline wakes that write immediately.
+func (w *downloadWriter) interruptOnChange() func() {
+	finished := make(chan struct{})
+	stop := context.AfterFunc(w.file.contentChanged, func() {
+		defer close(finished)
+		err := http.NewResponseController(w.ResponseWriter).SetWriteDeadline(time.Now())
+		if err != nil && !errors.Is(err, http.ErrNotSupported) && !errors.Is(err, net.ErrClosed) {
+			log.Printf("中断已修改文件的下载失败（%v）", err)
+		}
+	})
+	return func() {
+		if !stop() {
+			<-finished // A ResponseController must not outlive its handler.
+		}
+	}
+}
+
+func (w *downloadWriter) checkContent() bool {
+	_, status := w.file.inspectContent()
+	if status.Kind == SourceOK {
+		w.nextCheck = time.Now().Add(contentCheckInterval)
+		return true
+	}
+	w.sourceFailed = true
+	w.server.mu.Lock()
+	w.server.applySource(w.file, status)
+	w.server.mu.Unlock()
+	return false
+}
+
+func (w *downloadWriter) WriteHeader(status int) {
+	if status == http.StatusOK || status == http.StatusPartialContent {
+		w.Header().Set("Content-Disposition", w.file.disposition)
+		if w.reader != nil {
+			w.body = true
+			length, err := strconv.ParseUint(w.Header().Get("Content-Length"), 10, 64)
+			if err != nil {
+				panic(fmt.Errorf("invalid Content-Length from http.ServeContent: %w", err))
+			}
+			w.reader.TotalBytes = length
+			w.reader.Offset = responseOffset(status, w.request.Header.Get("Range"), w.Header().Get("Content-Range"))
+			s := w.server
+			s.historyMu.Lock()
+			if !w.file.removed {
+				w.reader.DownloadID = s.store.Begin(w.file.share.File, w.attempt())
+				s.mu.Lock()
+				w.file.active = append(w.file.active, w.reader)
+				s.mu.Unlock()
+				w.active = true
+			}
+			s.historyMu.Unlock()
+		}
+	}
+	w.ResponseWriter.WriteHeader(status)
+}
+
+func responseOffset(status int, requested, accepted string) int64 {
+	if status == http.StatusOK {
+		return 0
+	}
+	spec, ok := strings.CutPrefix(requested, "bytes=")
+	if !ok || strings.Contains(spec, ",") {
+		return -1
+	}
+	start, _, hasDash := strings.Cut(spec, "-")
+	offset, err := strconv.ParseInt(strings.TrimSpace(start), 10, 64)
+	// ServeContent emits a canonical Content-Range for an accepted single
+	// range. A suffix request has no explicit starting offset.
+	if !hasDash || err != nil || offset < 0 || !strings.HasPrefix(accepted, fmt.Sprintf("bytes %d-", offset)) {
+		return -1
+	}
+	return offset
+}
+
+func (w *downloadWriter) attempt() history.Attempt {
+	return history.Attempt{
+		IP: w.reader.IP, UserAgent: w.request.UserAgent(), StartedAt: w.reader.StartedAt,
+		Offset: w.reader.Offset, BytesSent: w.reader.BytesSent, TotalBytes: w.reader.TotalBytes,
+	}
+}
+
+func (w *downloadWriter) Write(body []byte) (int, error) {
+	if w.body {
+		final := w.reader.BytesSent+uint64(len(body)) == w.reader.TotalBytes
+		if w.file.contentChanged.Err() != nil || final || !time.Now().Before(w.nextCheck) {
+			if !w.checkContent() {
+				return 0, http.ErrAbortHandler
+			}
+		}
+	}
+	n, err := w.ResponseWriter.Write(body)
+	if w.active {
+		w.server.mu.Lock()
+		w.file.share.BytesSent += uint64(n)
+		w.reader.BytesSent += uint64(n)
+		w.server.mu.Unlock()
+		if err != nil || n != len(body) {
+			w.writeFailed = true
+		}
+	}
+	return n, err
+}
+
+func (w *downloadWriter) release() {
+	s := w.server
+	defer s.inFlight.Done()
+	s.mu.Lock()
+	if w.active {
+		attempt := w.attempt()
+		attempt.EndedAt = time.Now()
+		switch {
+		case w.file.contentChanged.Err() != nil:
+			attempt.Status = history.SourceModified
+		case w.complete:
+			attempt.Status = history.Completed
+		case s.closed:
+			attempt.Status = history.Stopped
+		default:
+			attempt.Status = history.Interrupted
+		}
+		// Keep the live reader visible until its history entry is available.
+		// Other downloads can update their progress while the store saves it.
+		s.mu.Unlock()
+		s.historyMu.Lock()
+		if !w.file.removed {
+			if err := s.store.Finish(w.reader.DownloadID, w.file.share.File, attempt); err != nil {
+				log.Printf("保存下载记录失败（%v）", err)
+			}
+		}
+		s.historyMu.Unlock()
+		s.mu.Lock()
+		index := slices.Index(w.file.active, w.reader)
+		w.file.active = slices.Delete(w.file.active, index, index+1)
+		if attempt.Status == history.Completed {
+			w.file.share.Completed++
+		}
+	}
+	s.dropRef(w.file)
+	s.mu.Unlock()
+}
