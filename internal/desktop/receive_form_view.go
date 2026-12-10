@@ -1,12 +1,15 @@
 package desktop
 
 import (
+	"strconv"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
 	"hakolink/internal/share"
 )
+
+const receiveFormInputWidth = 112
 
 func (a *application) receiveFormDialog(c *ui.Context) {
 	f := &a.receive.form
@@ -17,7 +20,8 @@ func (a *application) receiveFormDialog(c *ui.Context) {
 		var lifetime time.Duration
 		var maxBytes int64
 		var valid bool
-		ui.Scroll(c.Key("receive-fields")).Width(min(450, width-92)).MaxHeight(height - 164).Gap(8).Children(func() {
+		ui.Scroll(c.Key("receive-fields")).Width(min(450, width-92)).MaxHeight(height-164).
+			Padding(0, t.ScrollbarStyle.Resolve(t).TrackWidth, 0, 0).Gap(8).Children(func() {
 			keyErr := f.keyField(c)
 			var lifetimeErr, sizeErr error
 			lifetime, lifetimeErr = f.lifetimeField(c)
@@ -44,10 +48,10 @@ func (a *application) receiveFormDialog(c *ui.Context) {
 func (f *receiveForm) keyField(c *ui.Context) error {
 	t := c.Theme()
 	var input ui.Element
-	ui.Row(c).Gap(12).Children(func() {
-		label := ui.Text(c, "接收码")
-		hint := ui.Text(c, "4 位英文字母或数字，区分大小写。留空随机生成。").Grow(1).FontSize(13).TextColor(t.TextMuted)
-		input = ui.TextInput(c.Key("receive-key"), &f.key).LabelledBy(label).DescribedBy(hint).Width(90).Height(34)
+	ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
+		label, hint := receiveFieldLabel(c, "接收码", "4 位英文字母或数字，区分大小写。留空随机生成。")
+		input = ui.TextInput(c.Key("receive-key"), &f.key).LabelledBy(label).DescribedBy(hint).
+			Size(receiveFormInputWidth, 34).Shrink(0)
 	})
 	if input.Changed() {
 		f.issue = ""
@@ -63,11 +67,14 @@ func (f *receiveForm) keyField(c *ui.Context) error {
 func (f *receiveForm) lifetimeField(c *ui.Context) (time.Duration, error) {
 	t := c.Theme()
 	var minutes, noExpiry ui.Element
-	ui.Row(c).Gap(12).Children(func() {
-		label := ui.Text(c, "有效期（分钟）").Grow(1)
-		minutes = ui.TextInput(c.Key("receive-minutes"), &f.minutes).LabelledBy(label).Width(90).Height(34)
-		noExpiry = ui.Checkbox(c.Key("receive-no-expiry"), &f.noExpiry, "不失效").Shrink(0)
-		minutes.Disabled(f.noExpiry)
+	ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
+		label, hint := receiveFieldLabel(c, "有效期（分钟）", "从开启接收时开始计时。")
+		ui.Row(c).AlignItems(ui.Center).Gap(6).Shrink(0).Children(func() {
+			caption := ui.Text(c, "不失效").FontSize(13)
+			noExpiry = ui.Switch(c.Key("receive-no-expiry"), &f.noExpiry).LabelledBy(caption)
+		})
+		minutes = ui.TextInput(c.Key("receive-minutes"), &f.minutes).LabelledBy(label).DescribedBy(hint).
+			Size(receiveFormInputWidth, 34).Shrink(0).Disabled(f.noExpiry)
 	})
 	if minutes.Changed() || noExpiry.Changed() {
 		f.issue = ""
@@ -86,9 +93,16 @@ func (f *receiveForm) lifetimeField(c *ui.Context) (time.Duration, error) {
 func (f *receiveForm) fileLimitField(c *ui.Context) (int64, error) {
 	t := c.Theme()
 	var input ui.Element
-	ui.Row(c).Gap(12).Children(func() {
-		label := ui.Text(c, "单文件上限（MiB）").Grow(1)
-		input = ui.TextInput(c.Key("receive-limit"), &f.maxMiB).LabelledBy(label).Width(130).Height(34)
+	ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
+		label, hint := receiveFieldLabel(c, "单文件上限（MiB）", "每个文件单独计算。")
+		var conversion ui.Element
+		const mibPerGiB = gibibyte / mebibyte
+		if size, err := f.parseLimitMiB(); err == nil && size > mibPerGiB {
+			gib := strconv.FormatFloat(float64(size)/mibPerGiB, 'f', -1, 64)
+			conversion = ui.Text(c, gib+" GiB =").FontSize(13).TextColor(t.TextMuted).FontFeatures("tnum").SingleLine().Shrink(0)
+		}
+		input = ui.TextInput(c.Key("receive-limit"), &f.maxMiB).LabelledBy(label).DescribedBy(hint).
+			Size(receiveFormInputWidth, 34).Shrink(0).DescribedBy(conversion)
 	})
 	if input.Changed() {
 		f.issue = ""
@@ -99,8 +113,15 @@ func (f *receiveForm) fileLimitField(c *ui.Context) (int64, error) {
 		input.Disabled(true).DescribedBy(message)
 		return 0, f.spaceErr
 	}
+	capacityColor := t.TextMuted
+	switch {
+	case f.space.Available < 10*gibibyte:
+		capacityColor = t.Danger
+	case f.space.Available <= 50*gibibyte:
+		capacityColor = t.Warning
+	}
 	capacity := ui.Textf(c, "磁盘可用 %s / 总容量 %s", byteSize(f.space.Available), byteSize(f.space.Total)).
-		FontSize(13).FontFeatures("tnum")
+		FontSize(13).TextColor(capacityColor).FontFeatures("tnum")
 	input.DescribedBy(capacity)
 	limit, err := f.fileLimit()
 	if err != nil {
@@ -121,4 +142,12 @@ func (f *receiveForm) fileLimitField(c *ui.Context) (int64, error) {
 	message := ui.Text(c, hint).Role(ui.RoleStatus).TextColor(color).FontSize(13)
 	input.DescribedBy(message).Background(t.Surface.Mix(color, .12)).BorderColor(color)
 	return limit, nil
+}
+
+func receiveFieldLabel(c *ui.Context, title, subtitle string) (label, hint ui.Element) {
+	ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
+		label = ui.Text(c, title).Bold()
+		hint = ui.Text(c, subtitle).FontSize(13).TextColor(c.Theme().TextMuted)
+	})
+	return label, hint
 }

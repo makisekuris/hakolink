@@ -58,7 +58,7 @@ func TestReceiveSpaceFeedbackAtMinimumSize(t *testing.T) {
 		field, ok := v.AccessByRole(ui.RoleTextField, "单文件上限（MiB）")
 		confirm, hasConfirm := v.AccessByRole(ui.RoleButton, "确认开启")
 		if !ok || !hasConfirm || field.Invalid != tc.invalid || confirm.Disabled != tc.invalid ||
-			!strings.Contains(field.Description, capacity) {
+			len(field.DescribedBy) < 2 || field.DescribedBy[1] != capacity {
 			t.Fatalf("%s MiB: field %+v, confirm %+v", tc.size, field, confirm)
 		}
 		visible(share.ReceiveNoExpiryNotice)
@@ -70,7 +70,7 @@ func TestReceiveSpaceFeedbackAtMinimumSize(t *testing.T) {
 			t.Fatalf("scrolling moved the confirmation button from %+v to %+v", footer, after)
 		}
 		visible("取消")
-		hints := field.DescribedBy[1:]
+		hints := field.DescribedBy[2:]
 		if tc.invalid {
 			hints = field.ErrorMessage
 		}
@@ -105,6 +105,94 @@ func TestReceiveSpaceFeedbackAtMinimumSize(t *testing.T) {
 	if field, ok := v.AccessByRole(ui.RoleTextField, "有效期（分钟）"); !ok ||
 		field.Disabled || field.Value != "7" || v.HasText(share.ReceiveNoExpiryNotice) {
 		t.Fatalf("switching back to a finite lifetime: %+v, %v", field, v.Texts())
+	}
+}
+
+func TestReceiveFormLayoutAndSizeConversion(t *testing.T) {
+	a := &application{receive: receiveControls{form: receiveForm{
+		open: true, minutes: "10", maxMiB: "1024",
+		space: share.ReceiveSpace{Available: 24 * gibibyte, Total: 48 * gibibyte},
+	}}}
+	v := ui.NewTester(a.view, 550, 420)
+	theme := desktopTheme(ui.LightTheme())
+	var first ui.Rect
+	for _, title := range []string{"接收码", "有效期（分钟）", "单文件上限（MiB）"} {
+		field, ok := v.AccessByRole(ui.RoleTextField, title)
+		if !ok || field.Offscreen || len(field.DescribedBy) == 0 {
+			t.Fatalf("%s field or subtitle missing: %+v", title, field)
+		}
+		heading, hasHeading := v.Find(title)
+		subtitle, hasSubtitle := v.Find(field.DescribedBy[0])
+		if !hasHeading || !hasSubtitle || subtitle.X != heading.X || subtitle.Y < heading.Y+heading.H ||
+			!containsInk(v, subtitle, theme.TextMuted) {
+			t.Fatalf("%s subtitle is not below its title in gray: title %+v, subtitle %+v", title, heading, subtitle)
+		}
+		if first.W == 0 {
+			first = field.Bounds
+		}
+		if field.Bounds.X != first.X || field.Bounds.W != first.W {
+			t.Fatalf("%s is not aligned with the first field: first %+v, field %+v", title, first, field.Bounds)
+		}
+	}
+	toggle, hasToggle := v.AccessByRole(ui.RoleSwitch, "不失效")
+	minutes, _ := v.AccessByRole(ui.RoleTextField, "有效期（分钟）")
+	if !hasToggle || toggle.Offscreen || toggle.Checked || toggle.Bounds.X+toggle.Bounds.W >= minutes.Bounds.X ||
+		toggle.Bounds.Y < minutes.Bounds.Y || toggle.Bounds.Y+toggle.Bounds.H > minutes.Bounds.Y+minutes.Bounds.H {
+		t.Fatalf("expiry switch is not beside the minutes field: switch %+v, field %+v", toggle, minutes)
+	}
+
+	const limitLabel = "单文件上限（MiB）"
+	if err := v.Click(limitLabel); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ input, prefix string }{
+		{"20480", "20 GiB ="}, {"1536", "1.5 GiB ="}, {"1025", "1.0009765625 GiB ="},
+		{"1024", ""}, {"oops", ""},
+	} {
+		v.Key(ui.Cmd, ui.KeyA)
+		v.Type(tc.input)
+		field, ok := v.AccessByRole(ui.RoleTextField, limitLabel)
+		if !ok || field.Value != tc.input || field.Bounds.X != first.X || field.Bounds.W != first.W {
+			t.Fatalf("%s moved the field or changed its value: %+v", tc.input, field)
+		}
+		if tc.prefix == "" {
+			if v.HasText(" GiB =") {
+				t.Fatalf("%s unexpectedly showed a GiB conversion", tc.input)
+			}
+			continue
+		}
+		prefix, shown := v.Access(tc.prefix)
+		if !shown || prefix.Offscreen || prefix.Bounds.X+prefix.Bounds.W >= field.Bounds.X ||
+			!containsInk(v, prefix.Bounds, theme.TextMuted) || !strings.Contains(field.Description, tc.prefix) {
+			t.Fatalf("%s missing the gray conversion before the field: %+v, field %+v", tc.input, prefix, field)
+		}
+	}
+}
+
+func TestReceiveAvailableSpaceColors(t *testing.T) {
+	const total = 200 * gibibyte
+	a := &application{receive: receiveControls{form: receiveForm{
+		open: true, minutes: "10", maxMiB: "1", space: share.ReceiveSpace{Total: total},
+	}}}
+	v := ui.NewTester(a.view, 550, 420)
+	for _, base := range []*ui.Theme{ui.LightTheme(), ui.DarkTheme()} {
+		v.SetDark(base.Dark)
+		theme := desktopTheme(base)
+		for _, tc := range []struct {
+			available uint64
+			color     ui.Color
+		}{
+			{50*gibibyte + 1, theme.TextMuted}, {50 * gibibyte, theme.Warning},
+			{10 * gibibyte, theme.Warning}, {10*gibibyte - 1, theme.Danger},
+		} {
+			a.receive.form.space.Available = tc.available
+			v.Frame()
+			label := "磁盘可用 " + byteSize(tc.available) + " / 总容量 " + byteSize(total)
+			capacity, ok := v.Access(label)
+			if !ok || capacity.Offscreen || !containsInk(v, capacity.Bounds, tc.color) {
+				t.Fatalf("%d available bytes, dark=%v: expected capacity text in %+v", tc.available, base.Dark, tc.color)
+			}
+		}
 	}
 }
 

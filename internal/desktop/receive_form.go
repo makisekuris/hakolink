@@ -15,7 +15,10 @@ import (
 	"hakolink/internal/share"
 )
 
-const mebibyte = 1 << 20
+const (
+	mebibyte = 1 << 20
+	gibibyte = 1024 * mebibyte
+)
 
 type receiveForm struct {
 	open, noExpiry              bool
@@ -68,7 +71,7 @@ func (f *receiveForm) fileLimit() (int64, error) {
 	if maxMiB == 0 {
 		return 0, errors.New("可用空间不足 1 MiB，无法开启接收链接。")
 	}
-	size, err := strconv.ParseInt(strings.TrimSpace(f.maxMiB), 10, 64)
+	size, err := f.parseLimitMiB()
 	if size > maxMiB {
 		return 0, fmt.Errorf("单文件上限超过可用空间，最多可填 %d MiB。", maxMiB)
 	}
@@ -76,6 +79,10 @@ func (f *receiveForm) fileLimit() (int64, error) {
 		return 0, errors.New("单文件上限必须是正整数（MiB）。")
 	}
 	return size * mebibyte, nil
+}
+
+func (f *receiveForm) parseLimitMiB() (int64, error) {
+	return strconv.ParseInt(strings.TrimSpace(f.maxMiB), 10, 64)
 }
 
 func (a *application) confirmReceive(lifetime time.Duration, maxBytes int64) {
