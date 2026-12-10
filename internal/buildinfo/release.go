@@ -14,6 +14,9 @@ import (
 
 const repository = "makisekuris/hakolink"
 
+// RepositoryURL is the project's GitHub repository.
+const RepositoryURL = "https://github.com/" + repository
+
 // Update identifies a newer published release by its v-prefixed tag and release page.
 type Update struct {
 	Version string
@@ -56,7 +59,7 @@ func checkUpdate(ctx context.Context, client *http.Client, current string) (Upda
 	if newest == current {
 		return Update{}, nil
 	}
-	return Update{Version: newest, URL: "https://github.com/" + repository + "/releases/tag/" + newest}, nil
+	return Update{Version: newest, URL: RepositoryURL + "/releases/tag/" + newest}, nil
 }
 
 type githubRelease struct {

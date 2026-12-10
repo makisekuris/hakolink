@@ -64,7 +64,7 @@ func (a *application) file(c *ui.Context, file share.Share) {
 			})
 	}, func() {
 		transferShareButton(c.Key("share-links"), file.Name, sharing, func() {
-			a.links = linkDialog{open: true, path: file.LinkPath, title: "下载链接 · " + file.Name, file: file.File}
+			a.links = linkDialog{open: true, path: file.LinkPath, title: file.Name, file: file.File}
 		})
 		a.shareToggle(c, file, sharing)
 		transferIconButton(c.Key("remove"), trashIcon, "从列表删除 "+file.Name, "从列表删除",

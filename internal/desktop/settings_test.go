@@ -82,7 +82,7 @@ func TestSettingsReleaseFooter(t *testing.T) {
 		a.settingsPanel(c)
 	}, 550, 420)
 	title, hasTitle := view.AccessByRole(ui.RoleHeading, "设置")
-	logo, hasLogo := view.AccessByRole(ui.RoleImage, appName)
+	logo, hasLogo := view.AccessByRole(ui.RoleLink, "打开 HakoLink 的 GitHub 仓库")
 	if !hasTitle || !hasLogo || logo.Bounds.X <= title.Bounds.X+title.Bounds.W ||
 		math.Abs(float64(logo.Bounds.H-title.Bounds.H)) > 1 ||
 		math.Abs(float64(logo.Bounds.Y-title.Bounds.Y)) > 1 {

@@ -61,8 +61,9 @@ func TestListenerHeaderLayoutAtMinimumSize(t *testing.T) {
 	for _, theme := range []*ui.Theme{desktopTheme(ui.LightTheme()), desktopTheme(ui.DarkTheme())} {
 		view.SetDark(theme.Dark)
 		status, ok := view.AccessByRole(ui.RoleStatus, "Listen on: 0")
-		if !ok || !containsInk(view, status.Bounds, theme.Background.Mix(theme.Success, .22)) {
-			t.Fatalf("dark=%v: running listener should have a green badge: %+v", theme.Dark, status)
+		colors := buttonColors(theme, buttonSuccess)
+		if !ok || !containsInk(view, status.Bounds, colors.fill) || !containsInk(view, status.Bounds, colors.ink) {
+			t.Fatalf("dark=%v: listener badge should use the success fill and text colors: %+v", theme.Dark, status)
 		}
 		divider, ok := view.AccessByRole(ui.RoleSeparator, "")
 		if !ok || !containsInk(view, divider.Bounds, theme.Border) {
@@ -130,6 +131,20 @@ func TestSettingsAtMinimumSize(t *testing.T) {
 	click("设置")
 	if _, ok := view.AccessByRole(ui.RoleDialog, "设置"); !ok || !view.HasText(dir) {
 		t.Fatalf("missing settings dialog: %v", view.Texts())
+	}
+	logo, ok := view.AccessByRole(ui.RoleLink, "打开 HakoLink 的 GitHub 仓库")
+	if !ok || !logo.Focusable || logo.Offscreen {
+		t.Fatalf("settings logo is not accessible as a link: %+v", logo)
+	}
+	view.Move(logo.Bounds.X+logo.Bounds.W/2, logo.Bounds.Y+logo.Bounds.H/2)
+	if view.Cursor() != ui.CursorPointer || !containsInk(view, logo.Bounds, desktopTheme(ui.LightTheme()).SurfaceHover) {
+		t.Fatal("settings logo did not show hover feedback")
+	}
+	click(logo.Name)
+	view.Key(0, ui.KeyEnter)
+	const repositoryURL = "https://github.com/makisekuris/hakolink"
+	if urls := view.OpenedURLs(); !slices.Equal(urls, []string{repositoryURL, repositoryURL}) || !a.settingsOpen {
+		t.Fatalf("mouse and keyboard activation opened %v, settings open %t", urls, a.settingsOpen)
 	}
 	click("首选 HTTP 端口")
 	view.Key(ui.Cmd, ui.KeyA)
@@ -259,8 +274,9 @@ func TestRevokedFileKeepsActiveReaders(t *testing.T) {
 		t.Fatal(err)
 	}
 	button, ok := view.AccessByRole(ui.RoleButton, "复制 192.168.1.7 的链接")
-	if !ok || !button.Focusable || !view.HasText(link.URL) || !view.HasText("下载链接 · "+file.Name) {
-		t.Fatalf("link copy is not keyboard accessible: %+v", button)
+	_, hasHeading := view.AccessByRole(ui.RoleHeading, file.Name)
+	if !ok || !button.Focusable || !view.HasText(link.URL) || !hasHeading || view.HasText("下载链接 ·") {
+		t.Fatalf("sharing dialog lost its file heading, URL or accessible copy action: %v", view.Texts())
 	}
 	if err := view.Click(button.Name); err != nil {
 		t.Fatal(err)

@@ -101,7 +101,7 @@ func (a *application) shareLinks(c *ui.Context, resolve func(string) []share.Lin
 				network := link.Network.DisplayName()
 				subnet := link.Network.Prefix.Masked().String()
 				row := desktopButtonBase(c.Key(link.URL), buttonOutline, d.pending != nil).
-					Column().AlignItems(ui.Stretch).Gap(5).Padding(9, 12).
+					FillWidth().Column().AlignItems(ui.Stretch).Gap(5).Padding(9, 12).
 					Label("复制 " + link.Network.Prefix.Addr().String() + " 的链接").
 					Description(network + "，" + subnet + "，" + link.URL).Tooltip("复制链接\n" + link.URL)
 				row.Children(func() {

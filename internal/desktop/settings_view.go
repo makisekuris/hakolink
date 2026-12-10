@@ -1,6 +1,10 @@
 package desktop
 
-import "github.com/egoist/mygo/ui"
+import (
+	"github.com/egoist/mygo/ui"
+
+	"hakolink/internal/buildinfo"
+)
 
 func (a *application) settingsPanel(c *ui.Context) {
 	t := c.Theme()
@@ -12,7 +16,21 @@ func (a *application) settingsPanel(c *ui.Context) {
 				Height(height).FixedLineHeight(height)
 			logo := brandLockup(t)
 			logoWidth, logoHeight := logo.Size()
-			ui.Image(c, logo).Size(height*logoWidth/logoHeight, height).Label(appName).Role(ui.RoleImage)
+			const repositoryLabel = "打开 HakoLink 的 GitHub 仓库"
+			logoLink := ui.ButtonBase(c.Key("settings-repository")).Role(ui.RoleLink).Radius(t.Radius).
+				Label(repositoryLabel).Tooltip(repositoryLabel).Cursor(ui.CursorPointer)
+			if logoLink.Hovered() {
+				logoLink.Background(t.SurfaceHover)
+			}
+			logoLink.Children(func() {
+				ui.Image(c, logo).Size(height*logoWidth/logoHeight, height).AccessHidden(true)
+			}).OnClick(func() {
+				c.OpenURLThen(buildinfo.RepositoryURL, func(err error) {
+					if err != nil {
+						a.report("无法打开 GitHub 仓库", err.Error())
+					}
+				})
+			})
 		})
 		ui.Scroll(c.Key("settings-fields")).Width(min(530, width-92)).Shrink(1).
 			Padding(0, t.ScrollbarStyle.Resolve(t).TrackWidth, 2, 0).

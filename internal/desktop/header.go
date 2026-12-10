@@ -19,11 +19,12 @@ var settingsGear = ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" fill="none"
 
 func (a *application) windowHeader(c *ui.Context) {
 	t := c.Theme()
-	state, background := "网络服务未启动", t.SurfacePressed
+	state, background, ink := "网络服务未启动", t.SurfacePressed, t.Text
 	var networkNote string
 	if a.server != nil {
 		state = fmt.Sprintf("Listen on: %d", a.server.Port())
-		background = t.Background.Mix(t.Success, .22)
+		colors := buttonColors(t, buttonSuccess)
+		background, ink = colors.fill, colors.ink
 		addresses := a.server.Addresses()
 		if len(addresses) == 1 && addresses[0].Prefix.Addr().IsLoopback() {
 			networkNote = "(仅本机)"
@@ -43,7 +44,7 @@ func (a *application) windowHeader(c *ui.Context) {
 				Role(ui.RoleHeading).Label(appName)
 			ui.Text(c, "v"+buildinfo.Version()).SingleLine().FontSize(13).TextColor(t.TextMuted).Padding(3, 0)
 			ui.Row(c).MarginStart(ui.Auto).AlignItems(ui.Center).Gap(10).Children(func() {
-				ui.Text(c, state).SingleLine().FontSize(13).FontWeight(600).TextColor(t.Text).
+				ui.Text(c, state).SingleLine().FontSize(13).FontWeight(600).TextColor(ink).
 					Padding(3, 8).Radius(12).Background(background).Role(ui.RoleStatus)
 				if networkNote != "" {
 					ui.Text(c, networkNote).SingleLine().FontSize(13).TextColor(t.TextMuted).Padding(3, 0)

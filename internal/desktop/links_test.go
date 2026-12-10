@@ -40,6 +40,10 @@ func TestNetworkLinkChoicesAtMinimumSize(t *testing.T) {
 			t.Fatalf("missing network information %q: %v", want, v.Texts())
 		}
 	}
+	scroll, ok := v.AccessByRole(ui.RoleScroll, "")
+	if !ok {
+		t.Fatal("missing scrollable list of network links")
+	}
 	for i, link := range links {
 		if i == 3 {
 			v.Scroll(275, 230, 0, 1000)
@@ -47,8 +51,8 @@ func TestNetworkLinkChoicesAtMinimumSize(t *testing.T) {
 		name := "复制 " + link.Network.Prefix.Addr().String() + " 的链接"
 		item, ok := v.AccessByRole(ui.RoleButton, name)
 		if !ok || !item.Focusable || item.Offscreen || item.Bounds.H < 20 ||
-			item.Bounds.X < 0 || item.Bounds.X+item.Bounds.W > 550 {
-			t.Fatalf("cannot use %q at minimum size: %+v", name, item)
+			item.Bounds.X != scroll.Bounds.X || item.Bounds.W != scroll.Bounds.W {
+			t.Fatalf("%q must fill the scroll viewport at minimum size: item %v, viewport %v", name, item.Bounds, scroll.Bounds)
 		}
 		if err := v.Click(link.URL); err != nil {
 			t.Fatal(err)
