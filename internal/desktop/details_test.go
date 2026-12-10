@@ -116,6 +116,12 @@ func TestArchivedFileDrawer(t *testing.T) {
 		t.Fatalf("clipboard failure: %v", view.Texts())
 	}
 	click("好")
+	if app.problem.open || !app.drawer.open || !view.Focused("复制文件名") {
+		t.Fatal("closing the problem dialog did not return focus to the copy button")
+	}
+	// The OK button can leave the pointer over the path's copy tooltip trigger.
+	// Move to the scrim so Escape targets the drawer.
+	view.Move(1, 1)
 	view.Key(0, ui.KeyEscape)
 	view.Advance(time.Second)
 	if app.drawer.open {

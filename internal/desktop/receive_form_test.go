@@ -18,15 +18,27 @@ func TestReceiveSpaceFeedbackAtMinimumSize(t *testing.T) {
 			space: share.ReceiveSpace{Available: 100 * mebibyte, Total: 400 * mebibyte},
 		},
 	}}
-	v := ui.NewTester(a.view, 550, 420)
-	const capacity = "磁盘可用 100.0 MiB / 总容量 400.0 MiB"
+	const (
+		width, height = 550, 420
+		capacity      = "磁盘可用 100.0 MiB / 总容量 400.0 MiB"
+	)
+	v := ui.NewTester(a.view, width, height)
+	scrollBy := func(dy float32) {
+		t.Helper()
+		scroll, ok := v.AccessByRole(ui.RoleScroll, "")
+		if !ok || scroll.Offscreen {
+			t.Fatal("missing the receive form's scroll viewport")
+		}
+		box := scroll.Bounds
+		v.Scroll(box.X+box.W/2, box.Y+box.H/2, 0, dy)
+	}
 	visible := func(label string) ui.Rect {
 		t.Helper()
 		box, found := v.Find(label)
 		node, accessible := v.Access(label)
 		if !found || !accessible || node.Offscreen || box.H <= 0 || box.W <= 0 ||
 			node.Bounds.H+1 < box.H || node.Bounds.W+1 < box.W ||
-			box.X < 0 || box.Y < 0 || box.X+box.W > 550 || box.Y+box.H > 420 {
+			box.X < 0 || box.Y < 0 || box.X+box.W > width || box.Y+box.H > height {
 			t.Fatalf("%q does not fit: layout %+v, accessibility %+v", label, box, node)
 		}
 		return box
@@ -49,10 +61,15 @@ func TestReceiveSpaceFeedbackAtMinimumSize(t *testing.T) {
 			!strings.Contains(field.Description, capacity) {
 			t.Fatalf("%s MiB: field %+v, confirm %+v", tc.size, field, confirm)
 		}
-		visible(capacity)
 		visible(share.ReceiveNoExpiryNotice)
+		footer := visible("确认开启")
+		scrollBy(height)
+		visible(capacity)
 		visible("容量按上级文件夹估算。确认时会创建下载文件夹并重新检查容量。")
-		visible("确认开启")
+		if after := visible("确认开启"); after != footer {
+			t.Fatalf("scrolling moved the confirmation button from %+v to %+v", footer, after)
+		}
+		visible("取消")
 		hints := field.DescribedBy[1:]
 		if tc.invalid {
 			hints = field.ErrorMessage
@@ -80,6 +97,7 @@ func TestReceiveSpaceFeedbackAtMinimumSize(t *testing.T) {
 				}
 			}
 		}
+		scrollBy(-height)
 	}
 	if err := v.Click("不失效"); err != nil {
 		t.Fatal(err)
