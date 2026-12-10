@@ -31,6 +31,11 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+      - name: Install Linux text rendering dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends libpangocairo-1.0-0 fonts-dejavu-core fonts-noto-cjk
       - name: Run Go tests
         run: go test ./...
       - name: Run Go vet
