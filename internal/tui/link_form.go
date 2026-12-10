@@ -11,11 +11,23 @@ import (
 	"lanshare/internal/share"
 )
 
+const (
+	lifetimeField = iota
+	maxMiBField
+	keyField
+)
+
+var linkFieldLabels = [...]string{
+	lifetimeField: "有效期（如 30m 或 never）",
+	maxMiBField:   "单文件上限（MiB 或 auto）",
+	keyField:      "接收码（4 位英文字母或数字，区分大小写，留空随机生成）",
+}
+
 type linkForm struct {
-	lifetime, maxMiB string
-	editLimit        bool
-	replace          bool // Typing replaces the previous value when a field receives focus.
-	issue            string
+	values  [len(linkFieldLabels)]string
+	focus   int
+	replace bool // Typing replaces the previous value when a field receives focus.
+	issue   string
 }
 
 func (m *model) startForm() {
@@ -27,7 +39,8 @@ func (m *model) startForm() {
 	if m.settings.maxBytes != 0 {
 		maxMiB = strconv.FormatInt(m.settings.maxBytes>>20, 10)
 	}
-	m.form = &linkForm{lifetime: lifetime, maxMiB: maxMiB, replace: true}
+	m.form = &linkForm{replace: true}
+	m.form.values[lifetimeField], m.form.values[maxMiBField] = lifetime, maxMiB
 	space, err := share.ReceiveDirectorySpace(m.directory)
 	m.space = space
 	if err != nil {
@@ -38,15 +51,8 @@ func (m *model) startForm() {
 	m.revealSelection()
 }
 
-func (f *linkForm) field() *string {
-	if f.editLimit {
-		return &f.maxMiB
-	}
-	return &f.lifetime
-}
-
 func (f *linkForm) insert(text string) {
-	field := f.field()
+	field := &f.values[f.focus]
 	if f.replace {
 		*field = ""
 	}
@@ -62,18 +68,20 @@ func (m *model) updateForm(key tea.KeyPressMsg) tea.Cmd {
 	switch key.String() {
 	case "esc":
 		m.form, m.offset = nil, 0
-	case "tab", "shift+tab":
-		f.editLimit, f.replace = !f.editLimit, true
+	case "tab":
+		f.focus, f.replace = (f.focus+1)%len(f.values), true
+	case "shift+tab":
+		f.focus, f.replace = (f.focus+len(f.values)-1)%len(f.values), true
 	case "backspace":
-		field := f.field()
+		field := &f.values[f.focus]
 		_, n := utf8.DecodeLastRuneInString(*field)
 		*field = (*field)[:len(*field)-n]
 		f.replace, f.issue = false, ""
 	case "ctrl+u":
-		*f.field() = ""
+		f.values[f.focus] = ""
 		f.replace, f.issue = false, ""
 	case "enter":
-		settings, err := ParseLinkSettings(f.lifetime, f.maxMiB)
+		settings, err := ParseLinkSettings(f.values[lifetimeField], f.values[maxMiBField], f.values[keyField])
 		if err != nil {
 			f.issue = err.Error()
 			break
@@ -100,23 +108,18 @@ func (m *model) updateForm(key tea.KeyPressMsg) tea.Cmd {
 func (m *model) layoutForm(r *rows) {
 	f := m.form
 	r.add("新接收链接", heading)
-	var lifeStyle, limitStyle ansi.Style
-	lifeMark, limitMark := "  ", "  "
-	if f.editLimit {
-		limitStyle, limitMark = accent, "› "
-	} else {
-		lifeStyle, lifeMark = accent, "› "
-		m.selectedLine = len(r.lines)
+	for i, label := range linkFieldLabels {
+		mark := "  "
+		var style ansi.Style
+		if i == f.focus {
+			mark, style, m.selectedLine = "› ", accent, len(r.lines)
+		}
+		r.add(mark+label+"  "+f.values[i], style)
 	}
-	r.add(lifeMark+"有效期（如 30m 或 never）  "+f.lifetime, lifeStyle)
-	if f.editLimit {
-		m.selectedLine = len(r.lines)
-	}
-	r.add(limitMark+"单文件上限（MiB 或 auto）  "+f.maxMiB, limitStyle)
-	if strings.TrimSpace(f.lifetime) == "never" {
+	if strings.TrimSpace(f.values[lifetimeField]) == "never" {
 		r.add(share.ReceiveNoExpiryNotice, warning)
 	}
-	if size, err := parseMaxMiB(f.maxMiB); err == nil && m.space.Total > 0 {
+	if size, err := parseMaxMiB(f.values[maxMiBField]); err == nil && m.space.Total > 0 {
 		limit, err := fileLimit(size, m.space)
 		if err == nil {
 			m.addFileLimit(r, limit)

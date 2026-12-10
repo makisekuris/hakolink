@@ -212,7 +212,7 @@ func (m *model) View() tea.View {
 	if m.height > 1 {
 		footer := "↑↓ 滚动   PgUp/PgDn 翻页   Home/End 首尾   q/Ctrl+C 退出"
 		if m.form != nil {
-			footer = "输入替换当前值   Tab 切换字段   Enter 开启   Esc 取消   ↑↓ 滚动"
+			footer = "输入替换当前值   Tab/Shift+Tab 切换字段   Enter 开启   Esc 取消   ↑↓ 滚动"
 			if ansi.StringWidth(footer) > m.width {
 				footer = "Tab 切换  ↵ 开启  Esc 取消"
 			}

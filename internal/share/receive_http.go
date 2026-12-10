@@ -177,7 +177,9 @@ func (s *Server) receiveFile(w http.ResponseWriter, r *http.Request, session *re
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		session.Files[fileIndex].Bytes += delta
-		s.inbox.revision++
+		if !session.removed {
+			s.inbox.revision++
+		}
 		if s.closed {
 			return net.ErrClosed
 		}
@@ -192,7 +194,9 @@ func (s *Server) receiveFile(w http.ResponseWriter, r *http.Request, session *re
 	}
 	file.FinishedAt = time.Now()
 	size := file.Bytes
-	s.inbox.revision++
+	if !session.removed {
+		s.inbox.revision++
+	}
 	s.mu.Unlock()
 	if err != nil {
 		status := http.StatusInternalServerError

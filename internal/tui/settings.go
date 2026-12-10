@@ -13,13 +13,14 @@ import (
 
 const AutoMaxMiB = "auto"
 
-// LinkSettings holds the settings for the initial link and the next creation form.
+// LinkSettings holds the settings for one receive link.
 type LinkSettings struct {
 	lifetime time.Duration
 	maxBytes int64 // Zero selects the default for the destination's available space.
+	key      string
 }
 
-func ParseLinkSettings(lifetime, maxMiB string) (LinkSettings, error) {
+func ParseLinkSettings(lifetime, maxMiB, key string) (LinkSettings, error) {
 	var settings LinkSettings
 	if value := strings.TrimSpace(lifetime); value != "never" {
 		duration, err := time.ParseDuration(value)
@@ -33,6 +34,10 @@ func ParseLinkSettings(lifetime, maxMiB string) (LinkSettings, error) {
 		return LinkSettings{}, err
 	}
 	settings.maxBytes = limit
+	if err := share.ValidateReceiveKey(key); err != nil {
+		return LinkSettings{}, err
+	}
+	settings.key = key
 	return settings, nil
 }
 
@@ -72,7 +77,7 @@ func openLink(server *share.Server, directory string, settings LinkSettings) ope
 	limit, err := fileLimit(settings.maxBytes, space)
 	if err == nil {
 		_, err = server.OpenReceive(share.ReceiveOptions{
-			Directory: directory, Lifetime: settings.lifetime, MaxBytes: limit,
+			Directory: directory, Lifetime: settings.lifetime, MaxBytes: limit, Key: settings.key,
 		})
 	}
 	return openedMsg{space: space, settings: settings, err: err}

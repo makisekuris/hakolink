@@ -17,22 +17,22 @@ import (
 )
 
 func TestReceiveOptions(t *testing.T) {
-	defaultSettings, err := tui.ParseLinkSettings("10m", "auto")
+	defaultSettings, err := tui.ParseLinkSettings("10m", "auto", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, args := range [][]string{nil, {"receive"}} {
+	for _, args := range [][]string{nil, {"receive"}, {"receive", "--key="}} {
 		options, err := parseOptions(args)
 		if err != nil || options.directory != xdg.UserDirs.Download || options.port != share.DefaultPort ||
 			options.settings != defaultSettings {
 			t.Fatalf("parseOptions(%q) = %+v, %v", args, options, err)
 		}
 	}
-	settings, err := tui.ParseLinkSettings("never", "15360")
+	settings, err := tui.ParseLinkSettings("never", "15360", "aB09")
 	if err != nil {
 		t.Fatal(err)
 	}
-	options, err := parseOptions([]string{"receive", "--lifetime", "never", "--max-mib", "15360"})
+	options, err := parseOptions([]string{"receive", "--lifetime", "never", "--max-mib", "15360", "--key", "aB09"})
 	if err != nil || options.settings != settings {
 		t.Fatalf("custom flags returned %+v, %v", options, err)
 	}
@@ -109,6 +109,7 @@ func TestCommandDiagnostics(t *testing.T) {
 		{"receive help", []string{"receive", "-h"}, 0, "--port"},
 		{"permanent link help", []string{"receive", "--help"}, 0, share.ReceiveNoExpiryNotice},
 		{"limit help", []string{"--help"}, 0, "--max-mib"},
+		{"key help", []string{"--help"}, 0, "--key KEY"},
 		{"negative port", []string{"receive", "--port", "-1"}, 2, `"-1"`},
 		{"port overflow", []string{"receive", "--port", "65536"}, 2, `"65536"`},
 		{"non-numeric port", []string{"receive", "--port", "http"}, 2, `"http"`},
@@ -118,6 +119,7 @@ func TestCommandDiagnostics(t *testing.T) {
 		{"empty limit", []string{"--max-mib="}, 2, "单文件上限"},
 		{"zero limit", []string{"--max-mib", "0"}, 2, "单文件上限"},
 		{"limit overflow", []string{"--max-mib", "8796093022208"}, 2, "单文件上限"},
+		{"invalid key", []string{"receive", "--dir", destination, "--key", " aB09"}, 2, "接收码必须"},
 		{"empty directory", []string{"receive", "--dir="}, 2, "请用 --dir"},
 		{"unexpected argument", []string{"receive", "extra"}, 2, "extra"},
 		{"unknown command", []string{"send"}, 2, "send"},

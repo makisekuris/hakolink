@@ -24,7 +24,7 @@ func usage(w io.Writer) {
 	fmt.Fprintf(w, `在交互终端开启局域网接收链接，查看文件上传进度。
 
 用法
-  hakolink [receive] [--dir DIR] [--port PORT] [--lifetime DURATION|never] [--max-mib MIB|auto]
+  hakolink [receive] [--dir DIR] [--port PORT] [--lifetime DURATION|never] [--max-mib MIB|auto] [--key KEY]
   hakolink --version
 
   --dir DIR    接收目录，默认为系统下载目录。支持相对路径，目录不存在时会创建。
@@ -32,6 +32,7 @@ func usage(w io.Writer) {
   --lifetime   有效期（如 30m 或 2h），默认 10m。never 表示不自动失效。
                %s
   --max-mib    单文件上限，单位 MiB（例如 512）。默认 auto，取 10 GiB 与目标盘可用空间中的较小值。
+  --key KEY    首个链接的接收码，由 4 位英文字母或数字组成，区分大小写。留空或省略时随机生成。
   --version    显示 HakoLink 版本。
   -h, --help   显示帮助。
 `, share.DefaultPort, share.ReceiveNoExpiryNotice)
@@ -53,6 +54,7 @@ func parseOptions(args []string) (receiveOptions, error) {
 	portText := flags.String("port", strconv.Itoa(int(share.DefaultPort)), "")
 	lifetime := flags.String("lifetime", share.ReceiveLinkLifetime.String(), "")
 	maxMiB := flags.String("max-mib", tui.AutoMaxMiB, "")
+	key := flags.String("key", "", "")
 	if err := flags.Parse(args); err != nil {
 		return receiveOptions{}, err
 	}
@@ -66,7 +68,7 @@ func parseOptions(args []string) (receiveOptions, error) {
 	if err != nil {
 		return receiveOptions{}, fmt.Errorf("--port 需要 0 到 65535 之间的十进制整数，收到 %q", *portText)
 	}
-	settings, err := tui.ParseLinkSettings(*lifetime, *maxMiB)
+	settings, err := tui.ParseLinkSettings(*lifetime, *maxMiB, *key)
 	if err != nil {
 		return receiveOptions{}, err
 	}

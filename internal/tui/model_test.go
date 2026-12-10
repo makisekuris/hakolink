@@ -17,7 +17,8 @@ import (
 	"lanshare/internal/share"
 )
 
-func TestReceiveLinkKeys(t *testing.T) {
+func newTestReceiver(t *testing.T, settings LinkSettings) *model {
+	t.Helper()
 	store, err := history.Open("")
 	if err != nil {
 		t.Fatal(err)
@@ -31,12 +32,16 @@ func TestReceiveLinkKeys(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	directory := t.TempDir()
-	receiver, err := New(server, directory, LinkSettings{lifetime: share.ReceiveLinkLifetime}, nil)
+	receiver, err := New(server, t.TempDir(), settings, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := receiver.(*model)
+	return receiver.(*model)
+}
+
+func TestReceiveLinkKeys(t *testing.T) {
+	m := newTestReceiver(t, LinkSettings{lifetime: share.ReceiveLinkLifetime})
+	server, directory := m.server, m.directory
 	first := m.state.LinkPath
 	url := server.Links(first)[0].URL
 	if !strings.Contains(m.View().Content, url) || m.state.ExpiresAt.IsZero() ||
@@ -109,7 +114,7 @@ func TestReceiveLinkKeys(t *testing.T) {
 	}
 	press(tea.KeyRight)
 	press('n')
-	if m.form.lifetime != "never" || m.form.maxMiB != "1" {
+	if m.form.values[lifetimeField] != "never" || m.form.values[maxMiBField] != "1" {
 		t.Fatalf("new form did not remember the submitted settings: %+v", m.form)
 	}
 	m.Update(tea.PasteMsg{Content: "1ns"})
@@ -137,6 +142,66 @@ func TestReceiveLinkKeys(t *testing.T) {
 		if _, ok := cmd().(tea.QuitMsg); !ok {
 			t.Fatalf("%s did not return a quit message", key)
 		}
+	}
+}
+
+func TestCustomReceiveKey(t *testing.T) {
+	settings, err := ParseLinkSettings("30m", "2", "Ab09")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := newTestReceiver(t, settings)
+	if m.state.LinkPath != "/r/Ab09" {
+		t.Fatalf("initial link path = %q", m.state.LinkPath)
+	}
+	press := func(code rune) tea.Cmd {
+		_, cmd := m.Update(tea.KeyPressMsg{Code: code})
+		return cmd
+	}
+	submit := func() {
+		t.Helper()
+		cmd := press(tea.KeyEnter)
+		if cmd == nil {
+			t.Fatalf("Enter did not submit the form: %+v", m.form)
+		}
+		m.Update(cmd())
+	}
+	press('n')
+	m.Update(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+	if !strings.Contains(m.View().Content, "› 接收码") {
+		t.Fatal("Shift+Tab from the lifetime field did not focus the key")
+	}
+	for _, label := range []string{"有效期", "单文件上限", "接收码"} {
+		press(tea.KeyTab)
+		if !strings.Contains(m.View().Content, "› "+label) {
+			t.Fatalf("Tab did not focus %s", label)
+		}
+	}
+	m.Update(tea.PasteMsg{Content: "ab0!"})
+	if cmd := press(tea.KeyEnter); cmd != nil || m.form.issue == "" || !strings.Contains(m.View().Content, m.form.issue) {
+		t.Fatal("malformed key was not flagged in the form before opening")
+	}
+	clearField := tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl}
+	m.Update(clearField)
+	m.Update(tea.PasteMsg{Content: "Ab09"})
+	submit()
+	if m.form == nil || m.form.issue == "" || !strings.Contains(m.View().Content, m.form.issue) ||
+		m.form.values[keyField] != "Ab09" || len(m.sessions) != 1 {
+		t.Fatalf("duplicate key should leave the form open for correction: %+v", m.form)
+	}
+	m.Update(clearField)
+	m.Update(tea.PasteMsg{Content: "aB09"})
+	submit()
+	if m.form != nil || m.state.LinkPath != "/r/aB09" || len(m.sessions) != 2 {
+		t.Fatalf("retry with a distinct key returned %q, form %+v", m.state.LinkPath, m.form)
+	}
+	press('n')
+	if m.form.values[keyField] != "" {
+		t.Fatalf("next form retained the previous key %q", m.form.values[keyField])
+	}
+	submit()
+	if m.form != nil || len(m.sessions) != 3 {
+		t.Fatal("leaving the key blank did not open an additional link")
 	}
 }
 
@@ -185,15 +250,16 @@ func TestRateUsesFileIDAndElapsedSampleTime(t *testing.T) {
 func TestLinkFormSpacePreview(t *testing.T) {
 	m := model{
 		width: 140, height: 18, space: share.ReceiveSpace{Available: 100 << 20, Total: 500 << 20},
-		form: &linkForm{lifetime: "10m"},
+		form: &linkForm{},
 	}
+	m.form.values[lifetimeField] = "10m"
 	for _, tc := range []struct {
 		maxMiB string
 		style  ansi.Style
 	}{
 		{"80", nil}, {"81", warning}, {"90", warning}, {"91", failed}, {"101", failed},
 	} {
-		m.form.maxMiB = tc.maxMiB
+		m.form.values[maxMiBField] = tc.maxMiB
 		m.layoutHeader()
 		view := m.View().Content
 		if !strings.Contains(view, "可用 100.0 MiB / 总容量 500.0 MiB") {
@@ -213,7 +279,7 @@ func TestLinkFormSpacePreview(t *testing.T) {
 			t.Fatalf("preview missing for %s MiB", tc.maxMiB)
 		}
 	}
-	settings, err := ParseLinkSettings("2h", "auto")
+	settings, err := ParseLinkSettings("2h", "auto", "")
 	if err != nil || settings.lifetime != 2*time.Hour || settings.maxBytes != 0 {
 		t.Fatalf("automatic settings = %+v, %v", settings, err)
 	}
@@ -226,7 +292,7 @@ func TestLinkFormSpacePreview(t *testing.T) {
 			t.Errorf("auto with %d available = %d, %v", tc.available, got, err)
 		}
 	}
-	m.form.maxMiB, m.space.Available = "auto", 0
+	m.form.values[maxMiBField], m.space.Available = "auto", 0
 	m.layoutHeader()
 	if _, err := fileLimit(settings.maxBytes, m.space); err == nil || !strings.Contains(err.Error(), "没有可用空间") ||
 		!strings.Contains(m.View().Content, err.Error()) {

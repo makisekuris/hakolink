@@ -59,14 +59,147 @@ func TestReceiveLinkWithoutExpiry(t *testing.T) {
 	})
 }
 
+func TestSetReceiveOpenPreservesPathAndDeadline(t *testing.T) {
+	dir := t.TempDir()
+	synctest.Test(t, func(t *testing.T) {
+		s := handlerServer(t)
+		path := openTestReceive(t, s, ReceiveOptions{
+			Directory: dir, Lifetime: 5 * time.Minute, MaxBytes: 1024,
+		})
+		initial := s.ReceiveSnapshot()[0]
+		deadline := initial.ExpiresAt
+
+		if !s.SetReceiveOpen(path, false) || !s.SetReceiveOpen(path, false) {
+			t.Fatal("closing an open or already closed link was not successful")
+		}
+		closed := s.ReceiveSnapshot()[0]
+		if closed.LinkPath != path || closed.Status != ReceiveRevoked || !closed.ExpiresAt.Equal(deadline) || s.Links(path) != nil {
+			t.Fatalf("closed link changed its identity or remained available: %+v", closed)
+		}
+		if got := receiveRequest(s, "GET", path, nil).Code; got != 404 {
+			t.Fatalf("GET through closed link = %d", got)
+		}
+		if got := receiveRequest(s, "POST", path+"?name=closed", strings.NewReader("data")).Code; got != 404 {
+			t.Fatalf("POST through closed link = %d", got)
+		}
+
+		time.Sleep(time.Minute)
+		if !s.SetReceiveOpen(path, true) {
+			t.Fatal("closed link did not reopen before its deadline")
+		}
+		reopened := s.ReceiveSnapshot()[0]
+		if reopened.LinkPath != path || reopened.Status != ReceiveOpen || !reopened.ExpiresAt.Equal(deadline) {
+			t.Fatalf("reopened link changed its identity or deadline: %+v", reopened)
+		}
+		if got := receiveRequest(s, "POST", path+"?name=before-deadline", strings.NewReader("data")).Code; got != 201 {
+			t.Fatalf("upload through reopened link = %d", got)
+		}
+
+		if !s.SetReceiveOpen(path, false) {
+			t.Fatal("closing reopened link failed")
+		}
+		time.Sleep(time.Until(deadline) + time.Nanosecond)
+		if s.SetReceiveOpen(path, true) {
+			t.Fatal("expired link reopened")
+		}
+		expired := s.ReceiveSnapshot()[0]
+		if expired.LinkPath != path || expired.Status != ReceiveExpired || s.Links(path) != nil {
+			t.Fatalf("expired link state = %+v", expired)
+		}
+	})
+}
+
+func TestRemoveReceiveDrainsAcceptedRejectsPendingAndIsolatesSessions(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := handlerServer(t)
+		removedDir, otherDir := t.TempDir(), t.TempDir()
+		started := make(chan ReceivedFile, 1)
+		removedPath := openTestReceive(t, s, ReceiveOptions{
+			Directory: removedDir, MaxBytes: 1024,
+			OnStart: func(file ReceivedFile) { started <- file },
+		})
+		otherPath := openTestReceive(t, s, ReceiveOptions{Directory: otherDir, MaxBytes: 1024})
+
+		activeReader, activeWriter := io.Pipe()
+		activeResult := make(chan *httptest.ResponseRecorder, 1)
+		go func() {
+			activeResult <- receiveRequest(s, "POST", removedPath+"?name=active.txt", activeReader)
+		}()
+		synctest.Wait()
+		if _, err := io.WriteString(activeWriter, "before"); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		file := <-started
+		if file.Name != "active.txt" {
+			t.Fatalf("admitted file = %+v", file)
+		}
+
+		pendingReader, pendingWriter := io.Pipe()
+		pendingResult := make(chan *httptest.ResponseRecorder, 1)
+		go func() {
+			pendingResult <- receiveRequest(s, "POST", removedPath+"?name=pending.txt", pendingReader)
+		}()
+		synctest.Wait()
+
+		s.RemoveReceive(removedPath)
+		s.RemoveReceive(removedPath) // Idempotent removal must not affect the other session.
+		if s.SetReceiveOpen(removedPath, true) || s.Links(removedPath) != nil {
+			t.Fatal("removed receive link remained available")
+		}
+		rows := s.ReceiveSnapshot()
+		if len(rows) != 1 || rows[0].LinkPath != otherPath || len(rows[0].Files) != 0 {
+			t.Fatalf("removing one session changed the other: %+v", rows)
+		}
+
+		if _, err := io.WriteString(pendingWriter, "late"); err != nil {
+			t.Fatal(err)
+		}
+		if err := pendingWriter.Close(); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		if got := (<-pendingResult).Code; got != 404 {
+			t.Fatalf("pending upload after removal = %d", got)
+		}
+
+		if _, err := io.WriteString(activeWriter, " after"); err != nil {
+			t.Fatal(err)
+		}
+		if err := activeWriter.Close(); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		if got := (<-activeResult).Code; got != 201 {
+			t.Fatalf("accepted upload after removal = %d", got)
+		}
+		if data, err := os.ReadFile(filepath.Join(removedDir, "active.txt")); err != nil || string(data) != "before after" {
+			t.Fatalf("accepted file after removal = %q, %v", data, err)
+		}
+		if got := receiveRequest(s, "POST", removedPath+"?name=after", strings.NewReader("nope")).Code; got != 404 {
+			t.Fatalf("new upload through removed link = %d", got)
+		}
+		if got := receiveRequest(s, "POST", otherPath+"?name=other", strings.NewReader("kept")).Code; got != 201 {
+			t.Fatalf("upload through retained link = %d", got)
+		}
+		rows = s.ReceiveSnapshot()
+		if len(rows) != 1 || rows[0].LinkPath != otherPath || len(rows[0].Files) != 1 || rows[0].Files[0].Name != "other" {
+			t.Fatalf("removed completion or retained session state = %+v", rows)
+		}
+	})
+}
+
 func TestReceiveSessionsIsolateUploads(t *testing.T) {
 	s := handlerServer(t)
-	short := ReceiveOptions{Directory: t.TempDir(), Lifetime: 5 * time.Minute, MaxBytes: 4}
-	long := ReceiveOptions{Directory: t.TempDir(), Lifetime: 2 * time.Hour, MaxBytes: 8}
+	short := ReceiveOptions{Directory: t.TempDir(), Key: "Ab09", Lifetime: 5 * time.Minute, MaxBytes: 4}
+	long := ReceiveOptions{Directory: t.TempDir(), Key: "ab09", Lifetime: 2 * time.Hour, MaxBytes: 8}
 	before := time.Now()
 	first := openTestReceive(t, s, short)
 	second := openTestReceive(t, s, long)
 	after := time.Now()
+	if first != "/r/Ab09" || second != "/r/ab09" {
+		t.Fatalf("custom receive paths = %q, %q", first, second)
+	}
 
 	rows := s.ReceiveSnapshot()
 	if len(rows) != 2 || rows[0].LinkPath != second || rows[1].LinkPath != first || first == second {

@@ -43,7 +43,7 @@ func TestReceiveLinkAndDownloadAreIndependent(t *testing.T) {
 	dir := t.TempDir()
 	options := ReceiveOptions{Directory: dir, Lifetime: ReceiveLinkLifetime, MaxBytes: 1024}
 	link := openTestReceive(t, s, options)
-	if !regexp.MustCompile(`^/r/[a-zA-Z0-9]{22,}$`).MatchString(link) {
+	if !regexp.MustCompile(`^/r/[A-Za-z0-9]{4}$`).MatchString(link) {
 		t.Fatalf("receive path = %q", link)
 	}
 	for _, unknown := range []string{"", outgoing.Path, "/s/unknown", "/r/unknown", link + "/extra"} {

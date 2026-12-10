@@ -1,7 +1,6 @@
 package share
 
 import (
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"net"
@@ -36,6 +35,7 @@ type ReceivedFile struct {
 
 type ReceiveOptions struct {
 	Directory string
+	Key       string        // Empty selects an unused random key.
 	Lifetime  time.Duration // Zero keeps the link open until revocation or server shutdown.
 	MaxBytes  int64
 	OnStart   func(ReceivedFile)
@@ -59,6 +59,7 @@ type ReceiveSession struct {
 
 // The server mutex protects the inbox, sessions and transfer records.
 type inbox struct {
+	// Removed sessions leave a nil entry to reserve the path.
 	byPath      map[string]*receiveSession
 	sessions    []*receiveSession // Creation order, including closed sessions.
 	lastFileID  uint64
@@ -71,18 +72,22 @@ type receiveSession struct {
 	ReceiveSession // Files are appended in admission order under the server lock.
 	onStart        func(ReceivedFile)
 	inFlight       int
+	removed        bool
+}
+
+func (in *inbox) expire(session *receiveSession, now time.Time) {
+	if session.Status != ReceiveExpired && !session.ExpiresAt.IsZero() && !now.Before(session.ExpiresAt) {
+		session.Status = ReceiveExpired
+		in.revision++
+	}
 }
 
 func (in *inbox) isOpen(session *receiveSession, now time.Time) bool {
-	if session == nil || session.Status != ReceiveOpen {
+	if session == nil || session.removed {
 		return false
 	}
-	if !session.ExpiresAt.IsZero() && !now.Before(session.ExpiresAt) {
-		session.Status = ReceiveExpired
-		in.revision++
-		return false
-	}
-	return true
+	in.expire(session, now)
+	return session.Status == ReceiveOpen
 }
 
 func (in *inbox) revoke(session *receiveSession, now time.Time) {
@@ -95,6 +100,9 @@ func (in *inbox) revoke(session *receiveSession, now time.Time) {
 // OpenReceive publishes an independent upload link and returns its path.
 // OnStart runs outside the server lock when a file is accepted.
 func (s *Server) OpenReceive(options ReceiveOptions) (string, error) {
+	if err := ValidateReceiveKey(options.Key); err != nil {
+		return "", err
+	}
 	if !filepath.IsAbs(options.Directory) {
 		return "", errors.New("接收目录必须是绝对路径")
 	}
@@ -127,9 +135,9 @@ func (s *Server) OpenReceive(options ReceiveOptions) (string, error) {
 	if s.inbox.byPath == nil {
 		s.inbox.byPath = make(map[string]*receiveSession)
 	}
-	path := receivePrefix + rand.Text()
-	for s.inbox.byPath[path] != nil {
-		path = receivePrefix + rand.Text()
+	path, err := s.inbox.newReceivePath(options.Key)
+	if err != nil {
+		return "", err
 	}
 	var expiresAt time.Time
 	if options.Lifetime > 0 {
@@ -148,11 +156,58 @@ func (s *Server) OpenReceive(options ReceiveOptions) (string, error) {
 	return path, nil
 }
 
-// CloseReceive revokes admission for this path. Accepted files can finish.
-func (s *Server) CloseReceive(linkPath string) {
+// SetReceiveOpen changes whether linkPath accepts new uploads. Closing a link
+// preserves its path, records and original deadline so it can be reopened
+// before expiry. It returns false when the request cannot be applied.
+func (s *Server) SetReceiveOpen(linkPath string, open bool) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.inbox.revoke(s.inbox.byPath[linkPath], time.Now())
+	if s.closed {
+		return false
+	}
+	session := s.inbox.byPath[linkPath]
+	if session == nil {
+		return false
+	}
+	now := time.Now()
+	in := &s.inbox
+	if !open {
+		in.revoke(session, now)
+		return true
+	}
+	in.expire(session, now)
+	if session.Status == ReceiveExpired {
+		return false
+	}
+	if session.Status == ReceiveRevoked {
+		session.Status = ReceiveOpen
+		in.revision++
+	}
+	return true
+}
+
+// CloseReceive revokes admission for this path. Accepted files can finish.
+// It remains as the compatibility entry point used by the terminal UI.
+func (s *Server) CloseReceive(linkPath string) {
+	s.SetReceiveOpen(linkPath, false)
+}
+
+// RemoveReceive permanently removes this path from the visible session list
+// and from admission. Accepted files keep their session pointer and can finish
+// without recreating the removed row.
+func (s *Server) RemoveReceive(linkPath string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	session := s.inbox.byPath[linkPath]
+	if session == nil {
+		return
+	}
+	s.inbox.byPath[linkPath] = nil
+	session.removed = true
+	s.inbox.sessions = slices.DeleteFunc(s.inbox.sessions, func(candidate *receiveSession) bool {
+		return candidate == session
+	})
+	s.inbox.revision++
 }
 
 // ReceiveRevision lets the desktop poll for changes without copying file history.
