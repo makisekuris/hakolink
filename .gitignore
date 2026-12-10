@@ -1,8 +1,6 @@
 # Local documentation and agent files
 /doc/
 /docs/
-README
-README.*
 AGENT.md
 AGENTS.md
 /.agents/
