@@ -66,8 +66,28 @@ header p {
   font-weight: 600;
 }
 
-.wordmark {
-  display: block;
+footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.github-link {
+  display: grid;
+  place-items: center;
+  min-inline-size: 2.5rem;
+  min-block-size: 2.5rem;
+  border-radius: 0.5rem;
+  color: inherit;
+}
+
+.github-link:hover {
+  background: #f4f4f5;
+  color: var(--primary);
 }
 
 .visually-hidden {
@@ -101,7 +121,8 @@ header p {
 }
 
 #file:focus-visible + .dropzone,
-button:focus-visible {
+button:focus-visible,
+.github-link:focus-visible {
   outline: 2px solid #3f3f46;
   outline-offset: 3px;
 }

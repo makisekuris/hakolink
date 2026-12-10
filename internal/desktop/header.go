@@ -5,11 +5,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"lanshare/assets"
 	"lanshare/internal/buildinfo"
 )
-
-var brandLockup = ui.MustParseSVG([]byte(assets.LockupSVG))
 
 var settingsGear = ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" fill="none"
 	stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
@@ -42,7 +39,7 @@ func (a *application) windowHeader(c *ui.Context) {
 	top := max(18, c.TitleBar().Bottom+4)
 	ui.Column(c).Shrink(0).Padding(top, 32, 0).Gap(18).DragWindow().Children(func() {
 		ui.Row(c).AlignItems(ui.End).Gap(10).Children(func() {
-			ui.Image(c, brandLockup).Width(144).Padding(1, 6).Radius(4).Background(ui.Hex(lightBackground)).
+			ui.Image(c, brandLockup(t)).Width(144).Padding(1, 6).
 				Role(ui.RoleHeading).Label(appName)
 			ui.Text(c, "v"+buildinfo.Version()).SingleLine().FontSize(13).TextColor(t.TextMuted).Padding(3, 0)
 			ui.Row(c).MarginStart(ui.Auto).AlignItems(ui.Center).Gap(10).Children(func() {
@@ -51,11 +48,11 @@ func (a *application) windowHeader(c *ui.Context) {
 				if networkNote != "" {
 					ui.Text(c, networkNote).SingleLine().FontSize(13).TextColor(t.TextMuted).Padding(3, 0)
 				}
-				if a.startErr != nil && ui.Button(c, "重试").Clicked() {
+				if a.startErr != nil && desktopButton(c, "重试", buttonOutline, false).Clicked() {
 					a.start(c.Services().Invalidate)
 				}
-				ui.Button(c.Key("settings-button"), "").Size(36, 36).Padding(0).Radius(18).
-					Label("设置").Tooltip("设置").Disabled(a.receive.choosing).OnClick(a.openSettings).
+				desktopButtonBase(c.Key("settings-button"), buttonOutline, a.receive.choosing).Size(36, 36).Radius(18).
+					Label("设置").Tooltip("设置").OnClick(a.openSettings).
 					Children(func() { ui.Icon(c, settingsGear).Size(20, 20) })
 			})
 		})

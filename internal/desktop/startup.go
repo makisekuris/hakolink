@@ -38,6 +38,7 @@ func Run(addresses func() ([]lan.Address, error)) error {
 		}
 	})
 	var startupErr, closeErr error
+	var stopIconUpdates func()
 	mygo.App.WhenReady(func() {
 		a.history, startupErr = openDesktopData(adjacent, issue, pickDataDirectory)
 		if a.history == nil {
@@ -45,6 +46,8 @@ func Run(addresses func() ([]lan.Address, error)) error {
 			return
 		}
 		a.initReceiving()
+		a.appearance = loadAppearance()
+		mygo.Theme.SetSource(a.appearance)
 		a.window = mygo.NewWindow(mygo.WindowOptions{
 			Title:           appName,
 			TitleBarStyle:   mygo.TitleBarHidden,
@@ -55,9 +58,16 @@ func Run(addresses func() ([]lan.Address, error)) error {
 			BackgroundColor: "light-dark(" + lightBackground + ", " + darkBackground + ")",
 			Content:         ui.View(a.view),
 		})
+		a.updateAppIcon()
+		stopIconUpdates = mygo.Theme.OnUpdated(a.updateAppIcon)
 		a.windowReady(a.window.Invalidate)
 	})
-	mygo.App.OnQuit(func() { closeErr = a.closeServer() })
+	mygo.App.OnQuit(func() {
+		if stopIconUpdates != nil {
+			stopIconUpdates()
+		}
+		closeErr = a.closeServer()
+	})
 	runErr := mygo.App.Run()
 	return errors.Join(runErr, startupErr, closeErr)
 }

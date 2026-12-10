@@ -23,14 +23,15 @@ func TestBrandHeadingAtMinimumSize(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		view.SetDark(dark)
 		theme := desktopTheme(ui.LightTheme())
+		wordmark := ui.Hex("#525252")
 		if dark {
 			theme = desktopTheme(ui.DarkTheme())
+			wordmark = ui.Hex("#E5E5E5")
 		}
 		heading, ok := view.AccessByRole(ui.RoleHeading, appName)
 		if !ok || !containsInk(view, heading.Bounds, ui.Hex("#9F6844")) ||
-			!containsInk(view, heading.Bounds, ui.Hex("#525252")) ||
-			!containsInk(view, heading.Bounds, ui.Hex(lightBackground)) {
-			t.Fatalf("dark=%v: missing brand artwork or its light background in heading %+v", dark, heading)
+			!containsInk(view, heading.Bounds, wordmark) || !containsInk(view, heading.Bounds, theme.Background) {
+			t.Fatalf("dark=%v: missing theme-matched brand artwork in heading %+v", dark, heading)
 		}
 		failed, ok := view.AccessByRole(ui.RoleStatus, "启动失败")
 		if !ok || !containsInk(view, failed.Bounds, theme.SurfacePressed) {
@@ -227,15 +228,32 @@ func TestRevokedFileKeepsActiveReaders(t *testing.T) {
 	checkProgress()
 	toggleName := "共享 " + file.Name
 	toggle, ok := view.AccessByRole(ui.RoleToggleButton, toggleName)
-	theme := desktopTheme(ui.LightTheme())
-	if !ok || !toggle.Checked || toggle.Disabled || !view.HasText("共享中") ||
-		!containsInk(view, toggle.Bounds, theme.Background.Mix(theme.Success, .28)) {
+	if !ok || !toggle.Checked || toggle.Disabled || !view.HasText("共享中") {
 		t.Fatalf("published file toggle: %+v", toggle)
 	}
 	name, named := view.Find(file.Name)
 	action, ok := view.AccessByRole(ui.RoleButton, "分享 / 复制 图纸.pdf 的链接")
-	if !ok || !named || name.W < 54 || action.Bounds.X < name.X+name.W || toggle.Bounds.X < action.Bounds.X+action.Bounds.W {
-		t.Fatalf("file, copy action and toggle do not fit: %v, %v, %v", name, action.Bounds, toggle.Bounds)
+	remove, canRemove := view.AccessByRole(ui.RoleButton, "从列表删除 "+file.Name)
+	title, hasTitle := view.AccessByRole(ui.RoleButton, "查看 "+file.Name+" 的详情")
+	if !ok || !named || !canRemove || !hasTitle || name.W < 54 || action.Bounds.X < name.X+name.W ||
+		toggle.Bounds.X < action.Bounds.X+action.Bounds.W || remove.Bounds.X < toggle.Bounds.X+toggle.Bounds.W ||
+		action.Bounds.W != smallButtonHeight || action.Bounds.H != action.Bounds.W || toggle.Bounds.H != action.Bounds.H ||
+		remove.Bounds.W != action.Bounds.W ||
+		remove.Bounds.H != action.Bounds.H || remove.Bounds.Y != action.Bounds.Y {
+		t.Fatalf("shared file actions have incorrect order or dimensions: %v, %v, %v, %v", name, toggle.Bounds, action.Bounds, remove.Bounds)
+	}
+	themes := []*ui.Theme{desktopTheme(ui.LightTheme()), desktopTheme(ui.DarkTheme())}
+	for _, theme := range themes {
+		view.SetDark(theme.Dark)
+		assertTransferButtonColors(t, view, toggle.Bounds, buttonColors(theme, buttonSuccess))
+		assertTransferButtonColors(t, view, action.Bounds, buttonColors(theme, buttonOutline))
+		assertTransferButtonColors(t, view, remove.Bounds, buttonColors(theme, buttonDestructive))
+	}
+	for _, button := range []ui.Rect{title.Bounds, toggle.Bounds, action.Bounds, remove.Bounds} {
+		view.Move(button.X+button.W/2, button.Y+button.H/2)
+		if view.Cursor() != ui.CursorPointer {
+			t.Fatalf("button at %v does not show a pointer on hover", button)
+		}
 	}
 	if err := view.Click(action.Name); err != nil {
 		t.Fatal(err)
@@ -254,13 +272,29 @@ func TestRevokedFileKeepsActiveReaders(t *testing.T) {
 	view.Frame()
 	checkProgress()
 	off, ok := view.AccessByRole(ui.RoleToggleButton, toggleName)
-	if !ok || off.Checked || off.Disabled || !view.HasText("未共享") || view.HasText("共享中") ||
-		off.Bounds != toggle.Bounds || !containsInk(view, off.Bounds, theme.SurfacePressed) {
+	if !ok || off.Checked || off.Disabled || !view.HasText("未共享") || view.HasText("共享中") || off.Bounds != toggle.Bounds {
 		t.Fatalf("revoked file toggle: %+v, previously %+v", off, toggle)
 	}
+	for _, theme := range themes {
+		view.SetDark(theme.Dark)
+		assertTransferButtonColors(t, view, off.Bounds, buttonColors(theme, buttonSecondary))
+	}
 	texts := view.Texts()
-	if a.links.open || slices.Contains(texts, link.URL) || slices.Contains(texts, shareLinksLabel) || slices.Contains(texts, "撤销") {
+	_, hasCopy := view.AccessByRole(ui.RoleButton, action.Name)
+	if a.links.open || hasCopy || slices.Contains(texts, link.URL) || slices.Contains(texts, "撤销") {
 		t.Fatal("the revoked link still offers sharing actions")
+	}
+}
+
+func assertTransferButtonColors(t *testing.T, view *ui.Tester, bounds ui.Rect, colors buttonPalette) {
+	t.Helper()
+	// Exclude the rounded corners and the surface behind the button.
+	content := ui.Rect{X: bounds.X + 5, Y: bounds.Y + 5, W: bounds.W - 10, H: bounds.H - 10}
+	if !containsInk(view, content, colors.fill) {
+		t.Fatalf("button at %v is missing fill %v", bounds, colors.fill)
+	}
+	if !containsInk(view, content, colors.ink) {
+		t.Fatalf("button at %v is missing text or icon color %v", bounds, colors.ink)
 	}
 }
 

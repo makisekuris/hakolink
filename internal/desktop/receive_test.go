@@ -18,6 +18,7 @@ import (
 )
 
 func TestReceiveLinkControlsAtMinimumSize(t *testing.T) {
+	const firstSwitch = "接收会话 1 · 接收链接"
 	store, err := history.Open("")
 	if err != nil {
 		t.Fatal(err)
@@ -67,6 +68,10 @@ func TestReceiveLinkControlsAtMinimumSize(t *testing.T) {
 	if _, ok := v.AccessByRole(ui.RoleDialog, "新建接收会话"); !ok || len(server.ReceiveSnapshot()) != 0 {
 		t.Fatalf("opening the form published a link or hid the form: %v", v.Texts())
 	}
+	if field, ok := v.AccessByRole(ui.RoleTextField, "接收码"); !ok || field.Offscreen || field.Value != "" ||
+		!strings.Contains(field.Description, "4 位英文字母或数字") || !strings.Contains(field.Description, "留空随机生成") {
+		t.Fatalf("receive key at minimum size: %+v", field)
+	}
 	if !v.HasText("磁盘可用 ") || !v.HasText("总容量 ") || !v.HasText("按上级文件夹估算") || v.HasText(share.ReceiveNoExpiryNotice) {
 		t.Fatalf("default form does not identify the space estimate: %v", v.Texts())
 	}
@@ -95,17 +100,35 @@ func TestReceiveLinkControlsAtMinimumSize(t *testing.T) {
 		t.Fatalf("copied %q, want %q", got, url)
 	}
 	click("关闭分享窗口")
-	button, ok := v.AccessByRole(ui.RoleToggleButton, "接收会话 1 · 接收中")
+	button, ok := v.AccessByRole(ui.RoleSwitch, firstSwitch)
 	copyButton, hasCopy := v.AccessByRole(ui.RoleButton, "分享 / 复制 接收会话 1 的链接")
-	theme := desktopTheme(ui.LightTheme())
-	if !ok || !button.Checked || button.Disabled || !hasCopy || copyButton.Bounds.X+copyButton.Bounds.W > button.Bounds.X ||
-		!containsInk(v, button.Bounds, theme.Background.Mix(theme.Success, .28)) {
-		t.Fatalf("open link controls at minimum width: copy %+v, status %+v", copyButton, button)
+	removeButton, hasRemove := v.AccessByRole(ui.RoleButton, "从列表删除 接收会话 1")
+	if !ok || !button.Checked || button.Disabled || !v.HasText("接收中") || !hasCopy || !hasRemove ||
+		button.Bounds.X < copyButton.Bounds.X+copyButton.Bounds.W || removeButton.Bounds.X < button.Bounds.X+button.Bounds.W {
+		t.Fatalf("open link controls at minimum width: copy %+v, switch %+v, remove %+v", copyButton, button, removeButton)
 	}
 	if !v.HasText(localDateTime(first.ExpiresAt)) || v.HasText("选择文件夹…") {
 		t.Fatalf("missing deadline or misplaced folder settings: %v", v.Texts())
 	}
 	click("添加接收链接")
+	firstKey := strings.TrimPrefix(first.LinkPath, "/r/")
+	edit("接收码", firstKey+" ")
+	keyField, hasKey := v.AccessByRole(ui.RoleTextField, "接收码")
+	confirm, hasConfirm := v.AccessByRole(ui.RoleButton, "确认开启")
+	if !hasKey || !keyField.Invalid || len(keyField.ErrorMessage) == 0 || !hasConfirm || !confirm.Disabled {
+		t.Fatalf("key with trailing whitespace: field %+v, confirm %+v", keyField, confirm)
+	}
+	edit("接收码", firstKey)
+	click("确认开启")
+	if !a.receive.form.open || !v.HasText("接收码已使用") || len(server.ReceiveSnapshot()) != 1 {
+		t.Fatalf("duplicate key did not stay in the form with a conflict: %v", v.Texts())
+	}
+	click("接收码")
+	v.Key(ui.Cmd, ui.KeyA)
+	v.Key(0, ui.KeyBackspace)
+	if a.receive.form.key != "" || v.HasText("接收码已使用") {
+		t.Fatalf("clearing the key did not dismiss its conflict: %v", v.Texts())
+	}
 	edit("有效期（分钟）", "7")
 	edit("单文件上限（MiB）", "0")
 	if confirm, ok := v.AccessByRole(ui.RoleButton, "确认开启"); !ok || !confirm.Disabled ||
@@ -144,17 +167,30 @@ func TestReceiveLinkControlsAtMinimumSize(t *testing.T) {
 		t.Fatalf("upload returned %s", resp.Status)
 	}
 	v.Frame()
-	click("接收会话 1 · 接收中")
+	click(firstSwitch)
 	sessions = server.ReceiveSnapshot()
-	closed, ok := v.AccessByRole(ui.RoleToggleButton, "接收会话 1 · 已关闭")
+	closed, ok := v.AccessByRole(ui.RoleSwitch, firstSwitch)
 	_, hasCopy = v.AccessByRole(ui.RoleButton, "分享 / 复制 接收会话 1 的链接")
-	if !ok || closed.Checked || !closed.Disabled || hasCopy || closed.Bounds.X != button.Bounds.X {
+	if !ok || closed.Checked || closed.Disabled || !v.HasText("已关闭") || hasCopy || closed.Bounds.X != button.Bounds.X {
 		t.Fatalf("closed link controls: %+v, copy %v", closed, hasCopy)
 	}
 	if sessions[1].Status != share.ReceiveRevoked || sessions[0].Status != share.ReceiveOpen || len(sessions[1].Files) != 1 ||
 		len(sessions[0].Files) != 0 || !v.HasText("已保存") {
 		t.Fatalf("closing one link changed the other or lost its record: %+v, %v", sessions, v.Texts())
 	}
+	v.Key(0, ui.KeySpace)
+	sessions = server.ReceiveSnapshot()
+	reopened, ok := v.AccessByRole(ui.RoleSwitch, firstSwitch)
+	if !ok || !reopened.Checked || sessions[1].Status != share.ReceiveOpen || sessions[1].LinkPath != first.LinkPath ||
+		!sessions[1].ExpiresAt.Equal(first.ExpiresAt) || len(sessions[1].Files) != 1 {
+		t.Fatalf("reopening replaced the link, deadline or records: %+v, %+v", reopened, sessions[1])
+	}
+	click("分享 / 复制 接收会话 1 的链接")
+	if !v.HasText(url) {
+		t.Fatalf("reopened session did not show its original URL: %v", v.Texts())
+	}
+	click("关闭分享窗口")
+	click(firstSwitch)
 	click("添加接收链接")
 	edit("有效期（分钟）", "0")
 	click("不失效")
@@ -168,13 +204,32 @@ func TestReceiveLinkControlsAtMinimumSize(t *testing.T) {
 	if !sessions[0].ExpiresAt.IsZero() || sessions[0].Status != share.ReceiveOpen || !v.HasText("不失效") {
 		t.Fatalf("unlimited lifetime was not retained: %+v, %v", sessions[0], v.Texts())
 	}
-	click("接收会话 3 · 接收中")
+	click("接收会话 3 · 接收链接")
 	sessions = server.ReceiveSnapshot()
 	if sessions[0].Status != share.ReceiveRevoked || sessions[1].Status != share.ReceiveOpen || !v.HasText("原设为不失效") {
 		t.Fatalf("closing the unlimited session affected another link: %+v, %v", sessions, v.Texts())
 	}
+	click("接收会话 3 · 接收链接")
+	click("从列表删除 接收会话 3")
+	if dialog, ok := v.AccessByRole(ui.RoleAlertDialog, "从列表删除接收会话？"); !ok ||
+		!v.HasText("接收会话 3") || !v.Focused("取消") || !strings.Contains(dialog.Description, "已保存") {
+		t.Fatalf("removal confirmation does not identify the session and consequences: %+v", dialog)
+	}
+	v.Key(0, ui.KeyEnter)
+	if remaining := server.ReceiveSnapshot(); len(remaining) != 3 || remaining[0].LinkPath != sessions[0].LinkPath ||
+		remaining[0].Status != share.ReceiveOpen {
+		t.Fatalf("cancelling changed the open session: %+v", remaining)
+	}
+	click("接收会话 3 · 接收链接")
+	click("从列表删除 接收会话 3")
+	click("确认删除")
+	remaining := server.ReceiveSnapshot()
+	if len(remaining) != 2 || remaining[0].LinkPath != sessions[1].LinkPath || remaining[1].LinkPath != first.LinkPath ||
+		v.HasText("接收会话 3") || !v.HasText("接收会话 2") {
+		t.Fatalf("deleting the closed session changed other links or names: %+v, %v", remaining, v.Texts())
+	}
 	click("分享 / 复制 接收会话 2 的链接")
-	server.CloseReceive(sessions[1].LinkPath)
+	server.CloseReceive(remaining[0].LinkPath)
 	v.Frame()
 	if a.links.open || v.HasText("复制 127.0.0.1 的链接") {
 		t.Fatalf("closed receive link is still actionable: %v", v.Texts())
@@ -185,7 +240,7 @@ func TestReceiveLinkControlsAtMinimumSize(t *testing.T) {
 		t.Fatal(err)
 	}
 	v.Frame()
-	if a.links.open || len(a.receive.previous) != 4 || a.receive.previous[0].Status != share.ReceiveRevoked {
+	if a.links.open || len(a.receive.previous) != 3 || a.receive.previous[0].Status != share.ReceiveRevoked {
 		t.Fatalf("stopping the server did not archive all sessions: %+v", a.receive.previous)
 	}
 	v.Scroll(275, 320, 0, 1300)
@@ -193,7 +248,7 @@ func TestReceiveLinkControlsAtMinimumSize(t *testing.T) {
 		t.Fatalf("stopping the server lost the destination: %v", v.Texts())
 	}
 	click("共享文件")
-	if pick, ok := v.AccessByRole(ui.RoleButton, "选择文件…"); !ok || !pick.Disabled {
+	if pick, ok := v.AccessByRole(ui.RoleButton, "添加共享"); !ok || !pick.Disabled {
 		t.Fatalf("cannot return to sharing: %v", v.Texts())
 	}
 	a.start(func() {})
@@ -204,6 +259,16 @@ func TestReceiveLinkControlsAtMinimumSize(t *testing.T) {
 	click("关闭分享窗口")
 	if !v.HasText("接收会话 5") || !v.HasText("接收会话 4") || len(a.server.ReceiveSnapshot()) != 1 {
 		t.Fatalf("new server failed to retain the previous sessions: %v", v.Texts())
+	}
+	archived, ok := v.AccessByRole(ui.RoleSwitch, "接收会话 4 · 接收链接")
+	if !ok || !archived.Disabled || archived.Checked {
+		t.Fatalf("archived link can be reopened after restart: %+v", archived)
+	}
+	click("从列表删除 接收会话 4")
+	click("确认删除")
+	if len(a.receive.previous) != 2 || len(a.server.ReceiveSnapshot()) != 1 || v.HasText("接收会话 4") ||
+		!v.HasText("接收会话 5") || !v.HasText("接收会话 2") {
+		t.Fatalf("deleting an archived entry changed other sessions or names: %v", v.Texts())
 	}
 }
 
@@ -258,12 +323,13 @@ func TestReceiveFileProgressAndMetadata(t *testing.T) {
 		{ID: 1, Name: "中断.zip", IP: "192.168.1.6", StartedAt: start, Bytes: 0, Total: 9,
 			Status: share.ReceiveFailed, Error: "磁盘空间不足"},
 	}
-	a := &application{}
-	sessions := []share.ReceiveSession{{Status: share.ReceiveRevoked, Files: files, MaxBytes: 12 * mebibyte, ExpiresAt: start}}
+	a := &application{server: &share.Server{}}
+	session := share.ReceiveSession{Status: share.ReceiveRevoked, Files: files, MaxBytes: 12 * mebibyte, ExpiresAt: start}
+	live := false
 	v := ui.NewTester(func(c *ui.Context) {
 		c.SetTheme(desktopTheme(c.Theme()))
 		ui.Column(c).Fill().Gap(8).Children(func() {
-			a.receiveSessions(c, sessions)
+			a.receiveSessionCard(c, session, 1, live)
 		})
 	}, 550, 600)
 	for _, want := range []string{
@@ -279,8 +345,10 @@ func TestReceiveFileProgressAndMetadata(t *testing.T) {
 		t.Helper()
 		for _, theme := range []*ui.Theme{desktopTheme(ui.LightTheme()), desktopTheme(ui.DarkTheme())} {
 			v.SetDark(theme.Dark)
-			button, ok := v.AccessByRole(ui.RoleToggleButton, "接收会话 1 · "+label)
-			if !ok || !button.Disabled || button.Checked || !containsInk(v, button.Bounds, theme.SurfacePressed) || v.HasText(shareLinksLabel) {
+			button, ok := v.AccessByRole(ui.RoleSwitch, "接收会话 1 · 接收链接")
+			_, hasCopy := v.AccessByRole(ui.RoleButton, "分享 / 复制 接收会话 1 的链接")
+			remove, hasRemove := v.AccessByRole(ui.RoleButton, "从列表删除 接收会话 1")
+			if !ok || !button.Disabled || button.Checked || !v.HasText(label) || hasCopy || !hasRemove || remove.Disabled {
 				t.Fatalf("dark=%v: ended link %q: %+v", theme.Dark, label, button)
 			}
 		}
@@ -291,7 +359,7 @@ func TestReceiveFileProgressAndMetadata(t *testing.T) {
 	if !hasKnown || known.Now != .75 || !hasUnknown || unknown.Now >= 0 {
 		t.Fatalf("incorrect progress bars: known %+v, unknown %+v", known, unknown)
 	}
-	sessions[0].Status = share.ReceiveExpired
+	live, session.Status = true, share.ReceiveExpired
 	files[1].Total = 8 << 10
 	v.Frame()
 	assertEnded("已过期")

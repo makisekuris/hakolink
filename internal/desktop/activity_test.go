@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"bytes"
+	"math"
 	"testing"
 	"time"
 
@@ -89,7 +90,7 @@ func TestTransferPanelActionsAtMinimumSize(t *testing.T) {
 	a := &application{history: store, server: &share.Server{}, receive: receiveControls{directory: t.TempDir()}}
 	v := ui.NewTester(a.view, 550, 420)
 	panels := []struct{ name, action, hint, list string }{
-		{"共享文件", "选择文件…", "将文件拖到这里", "共享文件列表"},
+		{"共享文件", "添加共享", "将文件拖到这里", "共享文件列表"},
 		{"接收文件", "添加接收链接", "暂无接收会话", "接收会话"},
 	}
 	for _, populated := range []bool{false, true} {
@@ -97,7 +98,10 @@ func TestTransferPanelActionsAtMinimumSize(t *testing.T) {
 			if err := store.RecordShare(history.File{Path: "/one", Name: "one"}); err != nil {
 				t.Fatal(err)
 			}
-			a.receive.previous = []share.ReceiveSession{{Status: share.ReceiveRevoked}}
+			const path = "/r/archived"
+			a.receive.previous = []receiveRow{{
+				ReceiveSession: share.ReceiveSession{LinkPath: path, Status: share.ReceiveRevoked}, number: 1,
+			}}
 			v.Frame()
 		}
 		for _, p := range panels {
@@ -110,6 +114,7 @@ func TestTransferPanelActionsAtMinimumSize(t *testing.T) {
 				t.Fatalf("%s action after Tab, populated=%t: %+v", p.name, populated, button)
 			}
 			b := button.Bounds
+			assertTransferButtonColors(t, v, b, buttonColors(desktopTheme(ui.LightTheme()), buttonPrimary))
 			if !populated {
 				hint, ok := v.Find(p.hint)
 				panel, found := v.AccessByRole(ui.RoleTabPanel, p.name)
@@ -137,6 +142,78 @@ func TestTransferPanelActionsAtMinimumSize(t *testing.T) {
 		if action, ok := v.AccessByRole(ui.RoleButton, p.action); !ok || !action.Disabled {
 			t.Fatalf("%s action while the picker is open: %+v", p.name, action)
 		}
+	}
+}
+
+func TestTransferCardSummaryInsetsAtMinimumSize(t *testing.T) {
+	const cardLabel = "transfer card"
+	a := &application{server: &share.Server{}}
+	file := share.Share{
+		ID: "shared", File: history.File{Path: "/旅行照片.jpg", Name: "旅行照片.jpg", Size: 1024},
+	}
+	inbox := share.ReceiveSession{Status: share.ReceiveOpen, MaxBytes: 1024}
+	tests := []struct {
+		title, subtitle, toggle, share string
+		role                           ui.Role
+		draw                           func(*ui.Context)
+	}{
+		{file.Name, "1.0 KiB", "共享 " + file.Name, "分享 / 复制 " + file.Name + " 的链接", ui.RoleToggleButton,
+			func(c *ui.Context) { a.file(c, file) }},
+		{"接收会话 1", "不失效", "接收会话 1 · 接收链接", "分享 / 复制 接收会话 1 的链接", ui.RoleSwitch,
+			func(c *ui.Context) { a.receiveSessionCard(c, inbox, 1, true) }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.title, func(t *testing.T) {
+			view := ui.NewTester(func(c *ui.Context) {
+				c.SetTheme(desktopTheme(c.Theme()))
+				ui.Column(c).Fill().Padding(20, 24).Children(func() {
+					ui.Column(c).Role(ui.RoleGroup).Label(cardLabel).Children(func() { tt.draw(c) })
+				})
+			}, 550, 420)
+			card, hasCard := view.AccessByRole(ui.RoleGroup, cardLabel)
+			title, hasTitle := view.Find(tt.title)
+			subtitle, hasSubtitle := view.Find(tt.subtitle)
+			toggle, hasToggle := view.AccessByRole(tt.role, tt.toggle)
+			share, hasShare := view.AccessByRole(ui.RoleButton, tt.share)
+			if !hasCard || !hasTitle || !hasSubtitle || !hasToggle || !hasShare {
+				t.Fatalf("missing card content: %v", view.Texts())
+			}
+			if title.X != subtitle.X || subtitle.Y < title.Y+title.H ||
+				title.X+title.W > share.Bounds.X || subtitle.X+subtitle.W > share.Bounds.X {
+				t.Fatalf("title %v and subtitle %v do not fit beside the share action %v", title, subtitle, share.Bounds)
+			}
+			cardCenter := card.Bounds.Y + card.Bounds.H/2
+			if share.Bounds.W != 32 || share.Bounds.H != 32 || toggle.Bounds.H <= 0 ||
+				(tt.role == ui.RoleToggleButton && toggle.Bounds.H != 32) ||
+				math.Abs(float64(share.Bounds.Y+share.Bounds.H/2-cardCenter)) > .5 ||
+				math.Abs(float64(toggle.Bounds.Y+toggle.Bounds.H/2-cardCenter)) > .5 ||
+				share.Bounds.X+share.Bounds.W > toggle.Bounds.X {
+				t.Fatalf("action group does not fit beside the summary: share %v, toggle %v, card %v", share.Bounds, toggle.Bounds, card.Bounds)
+			}
+
+			// Read the rasterized text, excluding the card outline, rounded
+			// corners, and action group from the scan.
+			frame := view.Image()
+			topEdge := int(card.Bounds.Y)
+			bottomEdge := int(math.Ceil(float64(card.Bounds.Y+card.Bounds.H))) - 1
+			firstInk, lastInk := bottomEdge, topEdge
+			for y := topEdge + 2; y < bottomEdge-1; y++ {
+				for x := int(title.X); x < int(share.Bounds.X-4); x++ {
+					pixel := frame.RGBAAt(x, y)
+					if pixel.R < 200 && pixel.G < 200 && pixel.B < 200 {
+						firstInk = min(firstInk, y)
+						lastInk = max(lastInk, y)
+						break
+					}
+				}
+			}
+			topInset, bottomInset := firstInk-topEdge, bottomEdge-lastInk
+			// Fractional bounds and platform font rasterization can round
+			// the glyphs and card edge to different physical pixels.
+			if firstInk >= lastInk || math.Abs(float64(topInset-bottomInset)) > 2 {
+				t.Fatalf("painted text has uneven insets: top %d px, bottom %d px", topInset, bottomInset)
+			}
+		})
 	}
 }
 

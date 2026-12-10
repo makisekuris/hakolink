@@ -3,11 +3,11 @@ package assets
 
 import _ "embed"
 
-//go:embed HakoLink-Lockup.svg
-var LockupSVG string
+//go:embed Web/HakoLink-Lockup-Light.svg
+var LockupLightSVG string
 
-//go:embed HakoLink-Wordmark.svg
-var WordmarkSVG string
+//go:embed Web/HakoLink-Lockup-Dark.svg
+var LockupDarkSVG string
 
-//go:embed favicon.svg
+//go:embed Web/favicon.svg
 var FaviconSVG string

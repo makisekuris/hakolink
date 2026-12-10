@@ -19,6 +19,16 @@ type drawerState struct {
 	list ui.ListState
 }
 
+// MyGo Tabs uses three theme spacing units on either side of each label.
+const drawerTextSpacing = 3
+
+func drawerCard(c *ui.Context, verticalPadding float32) ui.Element {
+	t := c.Theme()
+	const border = 1
+	return ui.Column(c).Padding(verticalPadding, t.Space(drawerTextSpacing)-border).
+		Radius(10).Background(t.Surface).Border(border, t.Border)
+}
+
 func (a *application) fileDrawer(c *ui.Context, files []share.Share) {
 	width, _ := c.Size()
 	mobile.Drawer(c, &a.drawer.open, mobile.DrawerOptions{End: true, Width: min(500, width*.86)}, func() {
@@ -36,10 +46,10 @@ func (a *application) fileDrawer(c *ui.Context, files []share.Share) {
 			c.AnimationFrame()
 		}
 		body.Children(func() {
-			ui.Row(c).Gap(12).Children(func() {
+			ui.Row(c).MarginStart(c.Theme().Space(drawerTextSpacing)).Gap(12).Children(func() {
 				ui.Text(c, file.Name).Grow(1).SingleLine().Tooltip(file.Name).
 					Role(ui.RoleHeading).FontSize(20).FontWeight(650)
-				ui.Button(c, "关闭").Label("关闭文件详情").AutoFocus().
+				desktopButton(c, "关闭", buttonOutline, false).Label("关闭文件详情").AutoFocus().
 					OnClick(func() { a.drawer.open = false })
 			})
 			ui.Tabs(c, &a.drawer.tab, "连接记录", "详细信息").Label("文件详情标签页")
@@ -50,7 +60,7 @@ func (a *application) fileDrawer(c *ui.Context, files []share.Share) {
 				}
 				a.connections(c, file, downloads)
 			} else {
-				fileInformation(c, file)
+				a.fileInformation(c, file)
 			}
 		})
 	})
@@ -69,27 +79,43 @@ func sharingState(file share.Share) string {
 	}
 }
 
-func fileInformation(c *ui.Context, file share.Share) {
+func (a *application) fileInformation(c *ui.Context, file share.Share) {
 	t := c.Theme()
 	created := "系统未提供创建时间"
 	if !file.CreatedAt.IsZero() {
 		created = localDateTime(file.CreatedAt)
 	}
-	fields := [...][2]string{
-		{"文件名", file.Name},
-		{"路径", file.Path},
-		{"文件大小", fmt.Sprintf("%s（%d 字节）", byteSize(uint64(file.Size)), file.Size)},
-		{"创建时间", created},
-		{"修改时间", localDateTime(file.ModifiedAt)},
-		{"最近共享时间", localDateTime(file.SharedAt)},
-		{"共享状态", sharingState(file)},
+	fields := [...]struct {
+		label, value string
+		copyable     bool
+	}{
+		{"文件名", file.Name, true},
+		{"路径", file.Path, true},
+		{"文件大小", fmt.Sprintf("%s（%d 字节）", byteSize(uint64(file.Size)), file.Size), false},
+		{"创建时间", created, false},
+		{"修改时间", localDateTime(file.ModifiedAt), false},
+		{"最近共享时间", localDateTime(file.SharedAt), false},
+		{"共享状态", sharingState(file), false},
 	}
 	ui.Scroll(c.Key("metadata")).Grow(1).Label("文件属性").Children(func() {
-		ui.Column(c).Padding(15, 17).Gap(13).Radius(10).Background(t.Surface).Border(1, t.Border).Children(func() {
+		drawerCard(c, 15).Gap(13).Children(func() {
 			for _, field := range fields {
 				ui.Column(c).Gap(3).Children(func() {
-					ui.Text(c, field[0]).FontSize(12).TextColor(t.TextMuted)
-					ui.Text(c, field[1]).Selectable()
+					ui.Text(c, field.label).FontSize(12).TextColor(t.TextMuted)
+					if !field.copyable {
+						ui.Text(c, field.value).Selectable()
+						return
+					}
+					action := "复制" + field.label
+					button := ui.ButtonBase(c).Column().AlignSelf(ui.Start).AlignItems(ui.Stretch).MaxWidthPercent(100).
+						Label(action).Description(field.value).Tooltip(action).Cursor(ui.CursorPointer)
+					button.Children(func() {
+						text := ui.Text(c, field.value)
+						if button.Hovered() {
+							text.Underline()
+						}
+					})
+					button.OnClick(func() { a.copyText(c, field.label, field.value) })
 				})
 			}
 		})
@@ -141,7 +167,8 @@ func connectionsFor(file share.Share, downloads []history.Download) []connection
 func (a *application) connections(c *ui.Context, file share.Share, downloads []history.Download) {
 	rows := connectionsFor(file, downloads)
 	if len(rows) == 0 {
-		ui.Text(c, "暂无连接记录").TextColor(c.Theme().TextMuted).Padding(2, 0)
+		ui.Text(c, "暂无连接记录").TextColor(c.Theme().TextMuted).PaddingY(2).
+			MarginStart(c.Theme().Space(drawerTextSpacing))
 		return
 	}
 	a.drawer.list.Key = func(i int) any {
@@ -200,7 +227,7 @@ func connectionCard(c *ui.Context, row connection) {
 			covered = max(covered, d.CoveredWith(tr.Offset, tr.BytesSent))
 		}
 	}
-	ui.Column(c).Gap(7).Padding(13, 15).Radius(10).Background(t.Surface).Border(1, t.Border).Children(func() {
+	drawerCard(c, 13).Gap(7).Children(func() {
 		ui.Row(c).Gap(8).Children(func() {
 			ui.Text(c, ip).Grow(1).Font("monospace").FontWeight(600).Selectable()
 			ui.Text(c, status).FontSize(12).FontWeight(600).TextColor(statusColor)

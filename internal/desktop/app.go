@@ -27,27 +27,32 @@ const (
 // The UI thread owns these fields. Workers keep only the server and window
 // from their own session and deliver results with Window.Update.
 type application struct {
-	addresses     func() ([]lan.Address, error)
-	networkIssue  error
-	startErr      error
-	preferredPort uint16
-	settingsOpen  bool
-	form          settingsForm
-	window        *mygo.Window
-	server        *share.Server
-	history       *history.Store
-	sources       *archiveSources
-	serving       context.Context
-	cancel        context.CancelFunc
-	picking       bool
-	tab           int
-	list          ui.ListState
-	drawer        drawerState
-	links         linkDialog
-	removal       removeDialog
-	receive       receiveControls
-	toast         string
-	problem       struct {
+	addresses      func() ([]lan.Address, error)
+	networkIssue   error
+	startErr       error
+	preferredPort  uint16
+	settingsOpen   bool
+	form           settingsForm
+	release        releaseStatus
+	appearance     mygo.ThemeSource
+	appearanceErr  error
+	appIconSource  mygo.ThemeSource
+	window         *mygo.Window
+	server         *share.Server
+	history        *history.Store
+	sources        *archiveSources
+	serving        context.Context
+	cancel         context.CancelFunc
+	picking        bool
+	tab            int
+	list           ui.ListState
+	drawer         drawerState
+	links          linkDialog
+	removal        removeDialog
+	receiveRemoval receiveRemoveDialog
+	receive        receiveControls
+	toast          string
+	problem        struct {
 		open          bool
 		title, detail string
 	}
@@ -120,7 +125,8 @@ func (a *application) closeServer() error {
 	}
 	a.cancel()
 	err := a.server.Close()
-	a.receive.previous = append(a.server.ReceiveSnapshot(), a.receive.previous...)
+	a.receive.previous = a.receive.rows(a.server.ReceiveSnapshot())
+	a.receive.currentNumbers = nil
 	a.receive.form = receiveForm{}
 	a.server, a.serving, a.cancel = nil, nil, nil
 	a.networkIssue, a.links = nil, linkDialog{}

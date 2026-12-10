@@ -24,13 +24,13 @@ ifeq ($(GOOS),darwin)
 	read -r version build < internal/buildinfo/VERSION && \
 		sed -e "s/@VERSION@/$${version%%-*}/" -e "s/@BUNDLE_BUILD@/$$build/" \
 			packaging/macos/Info.plist > "$(MACOS_CONTENTS)/Info.plist"
-	cp packaging/macos/HakoLink.icns "$(MACOS_CONTENTS)/Resources/"
+	cp assets/App/Desktop/HakoLink-App-Light.icns "$(MACOS_CONTENTS)/Resources/HakoLink.icns"
 	CGO_ENABLED=0 GOOS=$(GOOS) GOARCH=$(GOARCH) $(GO) build -trimpath -o "$(MACOS_CONTENTS)/MacOS/lanshare" .
 else ifeq ($(GOOS),linux)
 	mkdir -p "$(LINUX_SHARE)/applications" "$(LINUX_ICONS)/scalable/apps" "$(LINUX_ICONS)/48x48/apps"
 	cp packaging/linux/hakolink-desktop.desktop "$(LINUX_SHARE)/applications/"
-	cp assets/HakoLink-Icon.svg "$(LINUX_ICONS)/scalable/apps/hakolink-desktop.svg"
-	cp packaging/linux/hakolink-desktop.png "$(LINUX_ICONS)/48x48/apps/"
+	cp assets/App/Desktop/HakoLink-App-Light-Desktop.svg "$(LINUX_ICONS)/scalable/apps/hakolink-desktop.svg"
+	cp assets/App/Desktop/HakoLink-App-Light-Desktop-48.png "$(LINUX_ICONS)/48x48/apps/hakolink-desktop.png"
 	CGO_ENABLED=0 GOOS=$(GOOS) GOARCH=$(GOARCH) $(GO) build -trimpath -o "$(OUT)/hakolink-desktop" .
 else ifeq ($(GOOS),windows)
 	mkdir -p "$(OUT)"

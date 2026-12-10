@@ -25,22 +25,10 @@ func (a *application) transferTabs(c *ui.Context, files []share.Share) {
 			if a.tab == 0 {
 				a.fileQueue(c, files)
 			} else {
-				a.receiveSessions(c, append(inbox, a.receive.previous...))
+				a.receiveSessions(c, inbox)
 			}
 		})
 	})
-}
-
-func transferPanelContent(c *ui.Context, count int, toolbarLabel string, emptyHint, action, list func()) {
-	if count == 0 {
-		ui.Column(c).Grow(1).Center().Gap(10).Children(func() {
-			emptyHint()
-			action()
-		})
-		return
-	}
-	ui.Toolbar(c, action).Label(toolbarLabel).Orientation(ui.Horizontal).Padding(0).Shrink(0)
-	list()
 }
 
 func transferTabList(c *ui.Context, selected *int, states [2]transferTabState) [2]ui.Element {

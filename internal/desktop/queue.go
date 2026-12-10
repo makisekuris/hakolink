@@ -3,7 +3,6 @@ package desktop
 import (
 	"fmt"
 
-	"github.com/egoist/mygo/plugins/sfsymbols"
 	"github.com/egoist/mygo/ui"
 
 	"lanshare/internal/history"
@@ -13,36 +12,27 @@ import (
 func (a *application) fileQueue(c *ui.Context, files []share.Share) {
 	t := c.Theme()
 	running := a.server != nil
-	zone := ui.Column(c).Grow(1).Padding(7).Gap(8).Radius(12).Border(1, t.Border)
-	if len(files) == 0 {
-		zone.BorderStyle(ui.BorderDashed)
-	}
+	zone := ui.Column(c).Grow(1).Gap(8)
 	if running && !a.picking && !a.settingsOpen && !a.problem.open && !a.drawer.open && !a.links.open && !a.removal.open {
 		if paths := zone.DroppedFiles(); len(paths) > 0 {
 			a.sharePaths(paths)
 		}
 		if zone.FileDragOver() {
-			zone.BorderColor(t.Accent).Background(t.SurfaceHover)
+			zone.Radius(10).Background(t.SurfaceHover)
 		}
 	}
 	zone.Children(func() {
-		transferPanelContent(c, len(files), "共享文件操作", func() {
-			hint := "启动服务后可添加文件"
-			if running {
-				hint = "将文件拖到这里"
-			}
-			if sfsymbols.Available() {
-				sfsymbols.Symbol(c, "square.and.arrow.down").Size(26).Color(t.TextMuted).AccessHidden(true)
-			}
-			ui.Text(c, hint).FontSize(16).TextColor(t.TextMuted)
-		}, func() {
-			ui.Button(c, "选择文件…").Disabled(!running || a.picking).
-				Tooltip("也可以将文件拖到共享列表").OnClick(a.chooseFiles)
-		}, func() {
-			a.list.Key = func(i int) any { return files[i].Path }
-			ui.List(c, &a.list, len(files), func(i int) {
-				a.file(c, files[i])
-			}).Grow(1).Gap(8).Label("共享文件列表")
+		hint := "启动服务后可添加文件"
+		if running {
+			hint = "将文件拖到这里"
+		}
+		a.list.Key = func(i int) any { return files[i].Path }
+		transferList(c, &a.list, len(files), transferListOptions{
+			label: "共享文件列表", toolbarLabel: "共享文件操作", emptyHint: hint,
+			addLabel: "添加共享", addTooltip: "也可以将文件拖到共享列表",
+			addDisabled: !running || a.picking, onAdd: a.chooseFiles,
+		}, func(i int) {
+			a.file(c, files[i])
 		})
 	})
 }
@@ -50,49 +40,38 @@ func (a *application) fileQueue(c *ui.Context, files []share.Share) {
 func (a *application) file(c *ui.Context, file share.Share) {
 	t := c.Theme()
 	sharing := published(file)
-	transferring := len(file.Active) > 0
-	background, border, titleColor := t.SurfaceHover, t.Border, t.TextMuted
-	if t.Dark {
-		background = t.Background
-	}
-	if sharing || transferring {
-		background, border, titleColor = cardBackground(t), t.Border.Mix(t.Accent, .22), t.Text
-	}
-	card := ui.Column(c).Padding(12, 16).Gap(8).Radius(10).Background(background).Border(1, border)
-	if transferring {
-		card.BorderColor(t.Border.Mix(t.Accent, .45))
-		activityLine(c, card)
-	}
-	card.Children(func() {
+	transferCard(c, len(file.Active) > 0, func() {
 		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
 			if reason := sourceReason(file.Source); reason != "" {
 				a.sourceProblemButton(c, file, reason)
 			}
-			ui.Text(c, file.Name).Grow(1).SingleLine().TruncateMiddle().FontSize(17).FontWeight(650).TextColor(titleColor).Tooltip(file.Path)
-			if sharing {
-				ui.Button(c.Key("share-links"), shareLinksLabel).Label("分享 / 复制 " + file.Name + " 的链接").OnClick(func() {
-					a.links = linkDialog{open: true, path: file.LinkPath, title: "下载链接 · " + file.Name, file: file.File}
-				})
-			}
-			a.shareToggle(c, file, sharing)
+			title := ui.ButtonBase(c.Key("details")).Grow(1).Basis(0).MinWidth(0).
+				Justify(ui.Start).Radius(t.Radius).Role(ui.RoleButton).
+				Label("查看 " + file.Name + " 的详情").Tooltip(file.Path).Cursor(ui.CursorPointer)
+			title.Children(func() {
+				name := ui.Text(c, file.Name).SingleLine().TruncateMiddle().Shrink(1).FontSize(17).FontWeight(650)
+				if title.Hovered() {
+					name.Underline()
+				}
+			}).OnClick(func() { a.drawer = drawerState{path: file.Path, open: true} })
 		})
-		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Row(c).Grow(1).Basis(0).Wrap().GapX(12).GapY(4).
-				FontSize(14).TextColor(t.TextMuted).FontFeatures("tnum").
-				Tooltip(fmt.Sprintf("文件大小 %d 字节，已结束的请求累计发送 %d 字节。分段下载按请求计数。", file.Size, file.BytesSent)).
-				Children(func() {
-					ui.Text(c, byteSize(uint64(file.Size)))
-					ui.Textf(c, "已完成 %d 次请求", file.Completed)
-					ui.Textf(c, "历史发送 %s", byteSize(file.BytesSent))
-				})
-			ui.Button(c.Key("details"), "详情").Shrink(0).Label("查看 " + file.Name + " 的详情").OnClick(func() {
-				a.drawer = drawerState{path: file.Path, open: true}
+		ui.Row(c).Wrap().GapX(12).GapY(3).FontSize(13).TextColor(t.TextMuted).FontFeatures("tnum").
+			Tooltip(fmt.Sprintf("文件大小 %d 字节，已结束的请求累计发送 %d 字节。分段下载按请求计数。", file.Size, file.BytesSent)).
+			Children(func() {
+				ui.Text(c, byteSize(uint64(file.Size)))
+				ui.Textf(c, "已完成 %d 次请求", file.Completed)
+				ui.Textf(c, "历史发送 %s", byteSize(file.BytesSent))
 			})
-			remove := ui.Button(c.Key("remove"), "从列表删除").Shrink(0).Disabled(a.picking)
-			remove.Label("从列表删除 " + file.Name).Description(file.Path).OnClick(func() {
-				a.removal = removeDialog{open: true, name: file.Name, path: file.Path}
-			})
+	}, func() {
+		transferShareButton(c.Key("share-links"), file.Name, sharing, func() {
+			a.links = linkDialog{open: true, path: file.LinkPath, title: "下载链接 · " + file.Name, file: file.File}
 		})
+		a.shareToggle(c, file, sharing)
+		transferIconButton(c.Key("remove"), trashIcon, "从列表删除 "+file.Name, "从列表删除",
+			buttonDestructive, a.picking).Description(file.Path).OnClick(func() {
+			a.removal = removeDialog{open: true, name: file.Name, path: file.Path}
+		})
+	}, func() {
 		var downloads []history.Download
 		if a.history != nil {
 			downloads = a.history.Downloads(file.Path)
@@ -116,9 +95,9 @@ func (a *application) shareToggle(c *ui.Context, file share.Share, sharing bool)
 	} else if a.server == nil {
 		hint = "启动服务后可开启共享"
 	}
-	toggle := linkStatusButton(c.Key("share-toggle"), label, sharing).
-		Label("共享 " + file.Name).Description(hint).Tooltip(hint).Checked(open).
-		Disabled(a.server == nil || (!open && (!ready || a.picking)))
+	disabled := a.server == nil || (!open && (!ready || a.picking))
+	toggle := linkStatusButton(c.Key("share-toggle"), label, sharing, open, disabled).
+		Label("共享 " + file.Name).Description(hint).Tooltip(hint)
 	toggle.OnClick(func() {
 		if open {
 			a.server.Revoke(file.ID)

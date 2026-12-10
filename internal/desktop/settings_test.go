@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -15,6 +17,7 @@ import (
 	"github.com/egoist/mygo/plugins/preferences"
 	"github.com/egoist/mygo/ui"
 
+	"lanshare/internal/buildinfo"
 	"lanshare/internal/history"
 	"lanshare/internal/lan"
 	"lanshare/internal/share"
@@ -69,6 +72,83 @@ func TestSettingsScrollKeepsFooterVisible(t *testing.T) {
 	}
 	if a.settingsOpen {
 		t.Fatal("cancel did not dismiss settings after scrolling")
+	}
+}
+
+func TestSettingsReleaseFooter(t *testing.T) {
+	a := &application{settingsOpen: true}
+	view := ui.NewTester(func(c *ui.Context) {
+		c.SetTheme(desktopTheme(c.Theme()))
+		a.settingsPanel(c)
+	}, 550, 420)
+	title, hasTitle := view.AccessByRole(ui.RoleHeading, "设置")
+	logo, hasLogo := view.AccessByRole(ui.RoleImage, appName)
+	if !hasTitle || !hasLogo || logo.Bounds.X <= title.Bounds.X+title.Bounds.W ||
+		math.Abs(float64(logo.Bounds.H-title.Bounds.H)) > 1 ||
+		math.Abs(float64(logo.Bounds.Y-title.Bounds.Y)) > 1 {
+		t.Fatalf("settings title and logo are not aligned: title %v, logo %v", title.Bounds, logo.Bounds)
+	}
+	version := "v" + buildinfo.Version()
+	before, hasVersion := view.Find(version)
+	if !hasVersion || !view.HasText("当前为最新版本") {
+		t.Fatalf("missing current version: %v", view.Texts())
+	}
+	a.release = releaseStatus{checking: true}
+	view.Frame()
+	if !view.HasText("正在检查版本…") || view.HasText("当前为最新版本") {
+		t.Fatalf("checking status: %v", view.Texts())
+	}
+	a.release = releaseStatus{err: errors.New("offline")}
+	view.Frame()
+	if !view.HasText("无法检查版本") || view.HasText("当前为最新版本") {
+		t.Fatalf("offline status: %v", view.Texts())
+	}
+	a.release = releaseStatus{update: buildinfo.Update{Version: "v12.34.56", URL: "https://example.com/release"}}
+	view.Frame()
+	after, hasVersion := view.Find(version)
+	badge, hasBadge := view.AccessByRole(ui.RoleButton, "可更新 v12.34.56")
+	cancel, hasCancel := view.AccessByRole(ui.RoleButton, "取消")
+	colors := buttonColors(desktopTheme(ui.LightTheme()), buttonWarning)
+	if !hasVersion || !hasBadge || !hasCancel || !badge.Focusable || before.W != after.W ||
+		after.X+after.W > badge.Bounds.X || badge.Bounds.X+badge.Bounds.W > cancel.Bounds.X ||
+		math.Abs(float64(badge.Bounds.Y+badge.Bounds.H/2-cancel.Bounds.Y-cancel.Bounds.H/2)) > 1 ||
+		!containsInk(view, badge.Bounds, colors.fill) {
+		t.Fatalf("update footer layout: version %v, update %v, cancel %v", after, badge.Bounds, cancel.Bounds)
+	}
+	x, y := badge.Bounds.X+badge.Bounds.W/2, badge.Bounds.Y+badge.Bounds.H/2
+	view.Move(x, y)
+	if view.Cursor() != ui.CursorPointer || !containsInk(view, badge.Bounds, colors.hover) {
+		t.Fatal("version badge did not show hover feedback")
+	}
+	view.Press(x, y)
+	if !containsInk(view, badge.Bounds, colors.pressed) {
+		t.Fatal("version badge did not show pressed feedback")
+	}
+	view.Release(x, y)
+	if got := view.OpenedURLs(); len(got) != 1 || got[0] != a.release.update.URL || !a.settingsOpen {
+		t.Fatalf("release-page click opened %v, settings open %t", got, a.settingsOpen)
+	}
+	view.Key(0, ui.KeyEnter)
+	if got := view.OpenedURLs(); len(got) != 2 || got[1] != a.release.update.URL {
+		t.Fatalf("keyboard activation opened %v", got)
+	}
+}
+
+func TestServiceAddressesAlignIPColumn(t *testing.T) {
+	addresses := []lan.Address{
+		{Prefix: netip.MustParsePrefix("192.168.100.231/24"), Interface: "en0", Label: "Wi-Fi"},
+		{Prefix: netip.MustParsePrefix("10.0.0.2/24"), Interface: "en9", Label: "有线网络"},
+		lan.Loopback(),
+	}
+	view := ui.NewTester(func(c *ui.Context) {
+		ui.Row(c).Fill().Padding(12).Children(func() { serviceAddresses(c, addresses) })
+	}, 325, 120)
+	for _, address := range addresses {
+		name, hasName := view.Find(address.DisplayName())
+		ip, hasIP := view.Find(address.Prefix.Addr().String())
+		if !hasName || !hasIP || name.X <= 12 || name.X+name.W >= ip.X || ip.X+ip.W != 325-12 {
+			t.Errorf("network row %q: name %v, IP %v", address.DisplayName(), name, ip)
+		}
 	}
 }
 

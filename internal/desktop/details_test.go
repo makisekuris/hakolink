@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -49,7 +50,8 @@ func TestArchivedFileDrawer(t *testing.T) {
 		view.Advance(time.Second)
 	}
 	toggle, ok := view.AccessByRole(ui.RoleToggleButton, "共享 "+meta.Name)
-	if !ok || !toggle.Disabled || toggle.Checked || !view.HasText("未共享") || view.HasText(shareLinksLabel) {
+	_, hasCopyLink := view.AccessByRole(ui.RoleButton, "分享 / 复制 "+meta.Name+" 的链接")
+	if !ok || !toggle.Disabled || toggle.Checked || !view.HasText("未共享") || hasCopyLink {
 		t.Fatalf("offline file row: %v", view.Texts())
 	}
 	texts := view.Texts()
@@ -86,6 +88,34 @@ func TestArchivedFileDrawer(t *testing.T) {
 	if !view.HasText(meta.Path) || !view.HasText("系统未提供创建时间") || !view.HasText(localDateTime(meta.ModifiedAt)) || !view.HasText(localDateTime(meta.SharedAt)) {
 		t.Fatalf("missing file metadata: %v", view.Texts())
 	}
+	for _, field := range []struct{ action, value string }{{"复制文件名", meta.Name}, {"复制路径", meta.Path}} {
+		button, ok := view.AccessByRole(ui.RoleButton, field.action)
+		if !ok || !button.Focusable || button.Description != field.value {
+			t.Fatalf("copy action %s: %+v", field.action, button)
+		}
+		view.Move(button.Bounds.X+2, button.Bounds.Y+button.Bounds.H/2)
+		if view.Cursor() != ui.CursorPointer {
+			t.Errorf("hovering %s has cursor %v", field.action, view.Cursor())
+		}
+	}
+	click("复制文件名")
+	if got := view.Clipboard(); got != meta.Name || !view.HasText("文件名已复制") {
+		t.Fatalf("copy filename: clipboard %q, texts %v", got, view.Texts())
+	}
+	view.Key(0, ui.KeyTab)
+	if !view.Focused("复制路径") {
+		t.Fatal("Tab did not move from filename to path")
+	}
+	view.Key(0, ui.KeySpace)
+	if got := view.Clipboard(); got != meta.Path || !view.HasText("路径已复制") {
+		t.Fatalf("copy path with Space: clipboard %q, texts %v", got, view.Texts())
+	}
+	view.FailClipboard(errors.New("剪贴板不可用"))
+	click("复制文件名")
+	if _, ok := view.AccessByRole(ui.RoleDialog, "无法复制文件名"); !ok || !view.HasText("剪贴板不可用") || view.Clipboard() != meta.Path {
+		t.Fatalf("clipboard failure: %v", view.Texts())
+	}
+	click("好")
 	view.Key(0, ui.KeyEscape)
 	view.Advance(time.Second)
 	if app.drawer.open {
@@ -96,6 +126,42 @@ func TestArchivedFileDrawer(t *testing.T) {
 	click("关闭文件详情")
 	if _, ok := view.AccessByRole(ui.RoleButton, "设置"); app.drawer.open || !ok {
 		t.Fatal("the Close button did not dismiss the drawer and restore the window")
+	}
+}
+
+func TestDrawerTextAlignment(t *testing.T) {
+	name := strings.Repeat("项目资料", 10) + ".pdf"
+	file := share.Share{File: history.File{Name: name, Path: "/归档/" + name}}
+	a := &application{drawer: drawerState{path: file.Path, open: true}}
+	view := ui.NewTester(func(c *ui.Context) { a.fileDrawer(c, []share.Share{file}) }, 480, 500)
+	view.Advance(2 * time.Second)
+	heading, ok := view.AccessByRole(ui.RoleHeading, name)
+	if !ok || heading.Offscreen {
+		t.Fatalf("missing drawer heading: %+v", heading)
+	}
+	checkLeft := func(labels ...string) {
+		t.Helper()
+		for _, label := range labels {
+			r, ok := view.Find(label)
+			if !ok || r.X != heading.Bounds.X {
+				t.Errorf("%q at %+v, want left edge %v", label, r, heading.Bounds.X)
+			}
+		}
+	}
+	checkLeft("连接记录", "暂无连接记录")
+	file.Active = []share.Transfer{{DownloadID: "download", IP: "192.168.1.8"}}
+	view.Frame()
+	checkLeft("连接记录", file.Active[0].IP)
+	if err := view.Click("详细信息"); err != nil {
+		t.Fatal(err)
+	}
+	checkLeft("连接记录", "文件名", "复制文件名", "路径", "复制路径")
+	tab, _ := view.Find("连接记录")
+	for _, label := range []string{"复制文件名", "复制路径"} {
+		value, _ := view.Find(label)
+		if value.H < 2*tab.H || value.X+value.W > 480 {
+			t.Errorf("%q did not wrap inside the drawer: %+v", label, value)
+		}
 	}
 }
 

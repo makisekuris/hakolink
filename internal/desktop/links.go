@@ -9,24 +9,6 @@ import (
 	"lanshare/internal/share"
 )
 
-const shareLinksLabel = "分享 / 复制链接…"
-
-func linkStatusButton(c *ui.Context, label string, open bool) ui.Element {
-	t := c.Theme()
-	button := ui.Button(c, label).Padding(t.Space(1.5), t.Space(2)).Shrink(0).
-		Role(ui.RoleToggleButton).Checked(open)
-	fill := t.SurfacePressed
-	if open {
-		fill = t.Background.Mix(t.Success, .28)
-	}
-	if button.Pressed() {
-		fill = fill.Mix(t.Text, .16)
-	} else if button.Hovered() {
-		fill = fill.Mix(t.Text, .08)
-	}
-	return button.Background(fill)
-}
-
 type linkDialog struct {
 	open        bool
 	path, title string
@@ -59,12 +41,12 @@ func (d *linkDialog) checkDownload(server *share.Server, choice share.Link, inva
 	}()
 }
 
-func (a *application) copyLink(c *ui.Context, url string) {
-	c.WriteClipboardThen(url, func(err error) {
+func (a *application) copyText(c *ui.Context, label, value string) {
+	c.WriteClipboardThen(value, func(err error) {
 		if err != nil {
-			a.report("无法复制链接", err.Error())
+			a.report("无法复制"+label, err.Error())
 		} else {
-			a.toast = "链接已复制"
+			a.toast = label + "已复制"
 		}
 	})
 }
@@ -88,7 +70,7 @@ func (a *application) checkDownloadDialog(c *ui.Context) {
 		}
 		d.verified = true
 		if checked.url != "" {
-			a.copyLink(c, checked.url)
+			a.copyText(c, "链接", checked.url)
 		}
 	default:
 	}
@@ -108,7 +90,7 @@ func (a *application) shareLinks(c *ui.Context, resolve func(string) []share.Lin
 		ui.Row(c).Gap(12).Children(func() {
 			ui.Text(c, a.links.title).Grow(1).FontSize(19).FontWeight(650).Role(ui.RoleHeading).
 				SingleLine().TruncateMiddle().Tooltip(a.links.title)
-			ui.Button(c, "关闭").Label("关闭分享窗口").OnClick(func() { a.links.open = false })
+			desktopButton(c, "关闭", buttonOutline, false).Label("关闭分享窗口").OnClick(func() { a.links.open = false })
 		})
 		ui.Scroll(c.Key(a.links.path)).Width(min(580, width-92)).MaxHeight(height - 144).Gap(8).Children(func() {
 			if d.pending != nil && (!d.verified || len(links) == 0) {
@@ -118,20 +100,15 @@ func (a *application) shareLinks(c *ui.Context, resolve func(string) []share.Lin
 			for _, link := range links {
 				network := link.Network.DisplayName()
 				subnet := link.Network.Prefix.Masked().String()
-				row := ui.ButtonBase(c.Key(link.URL)).Column().AlignItems(ui.Stretch).Gap(5).Padding(9, 12).
-					Role(ui.RoleButton).Label("复制 "+link.Network.Prefix.Addr().String()+" 的链接").
-					Description(network+"，"+subnet+"，"+link.URL).Tooltip("复制链接\n"+link.URL).
-					Cursor(ui.CursorPointer).Radius(t.Radius).Border(1, t.Border).Background(t.Surface).Disabled(d.pending != nil)
-				if row.Pressed() {
-					row.Background(t.SurfacePressed)
-				} else if row.Hovered() {
-					row.Background(t.SurfaceHover)
-				}
+				row := desktopButtonBase(c.Key(link.URL), buttonOutline, d.pending != nil).
+					Column().AlignItems(ui.Stretch).Gap(5).Padding(9, 12).
+					Label("复制 " + link.Network.Prefix.Addr().String() + " 的链接").
+					Description(network + "，" + subnet + "，" + link.URL).Tooltip("复制链接\n" + link.URL)
 				row.Children(func() {
 					ui.Row(c).Gap(10).Children(func() {
 						ui.Text(c, network).Grow(1).FontWeight(650).SingleLine().Tooltip(network)
 						ui.Text(c, subnet).Font("monospace").FontSize(12).TextColor(t.TextMuted).Shrink(0)
-						ui.Text(c, "复制").FontSize(13).FontWeight(600).Shrink(0)
+						ui.Text(c, "复制").Shrink(0)
 					})
 					ui.Text(c, link.URL).Font("monospace").FontSize(13)
 				})
@@ -142,7 +119,7 @@ func (a *application) shareLinks(c *ui.Context, resolve func(string) []share.Lin
 						d.open = false
 						a.toast = "链接已失效"
 					} else {
-						a.copyLink(c, link.URL)
+						a.copyText(c, "链接", link.URL)
 					}
 				}
 			}

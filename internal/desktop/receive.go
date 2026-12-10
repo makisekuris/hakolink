@@ -19,7 +19,35 @@ type receiveControls struct {
 	notificationIssue    string
 	form                 receiveForm
 	list                 ui.ListState
-	previous             []share.ReceiveSession // Sessions from stopped servers, newest first.
+	previous             []receiveRow   // Sessions from stopped servers, newest first.
+	currentNumbers       map[string]int // A path can be reused after the server restarts.
+	lastNumber           int
+}
+
+type receiveRow struct {
+	share.ReceiveSession
+	number int
+}
+
+func (r *receiveControls) sessionNumber(linkPath string) int {
+	if number := r.currentNumbers[linkPath]; number != 0 {
+		return number
+	}
+	if r.currentNumbers == nil {
+		r.currentNumbers = make(map[string]int)
+	}
+	r.lastNumber++
+	r.currentNumbers[linkPath] = r.lastNumber
+	return r.lastNumber
+}
+
+func (r *receiveControls) rows(live []share.ReceiveSession) []receiveRow {
+	rows := make([]receiveRow, len(live), len(live)+len(r.previous))
+	// Snapshots arrive newest first. Assign any unseen numbers in creation order.
+	for i := len(live) - 1; i >= 0; i-- {
+		rows[i] = receiveRow{ReceiveSession: live[i], number: r.sessionNumber(live[i].LinkPath)}
+	}
+	return append(rows, r.previous...)
 }
 
 func (a *application) initReceiving() {

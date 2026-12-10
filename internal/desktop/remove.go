@@ -25,8 +25,8 @@ func (a *application) removeFileDialog(c *ui.Context) {
 				MaxLines(2).TruncateMiddle().Tooltip(d.issue).Selectable().Shrink(0)
 		}
 		ui.Row(c).Shrink(0).Gap(8).Justify(ui.End).Children(func() {
-			ui.Button(c, "取消").AutoFocus().OnClick(func() { d.open = false })
-			ui.Button(c, "确认删除").TextColor(t.Danger).OnClick(a.confirmRemoval)
+			desktopButton(c, "取消", buttonOutline, false).AutoFocus().OnClick(func() { d.open = false })
+			desktopButton(c, "确认删除", buttonDestructive, false).OnClick(a.confirmRemoval)
 		})
 	}).Width(460).Role(ui.RoleAlertDialog).Label(title).Description(message)
 }

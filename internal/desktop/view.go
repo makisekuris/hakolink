@@ -35,6 +35,7 @@ func (a *application) view(c *ui.Context) {
 	})
 	a.fileDrawer(c, files)
 	a.removeFileDialog(c)
+	a.receiveRemoveDialog(c)
 	a.receiveFormDialog(c)
 	if a.links.open && a.server != nil {
 		if a.links.file.Path != "" {
@@ -55,7 +56,7 @@ func (a *application) view(c *ui.Context) {
 		ui.Scroll(c).Width(min(430, width-88)).MaxHeight(min(220, height/2)).Children(func() {
 			ui.Text(c, a.problem.detail).Selectable()
 		})
-		ui.PrimaryButton(c, "好").AlignSelf(ui.End).MinWidth(68).OnClick(func() { a.problem.open = false })
+		desktopButton(c, "好", buttonPrimary, false).AlignSelf(ui.End).MinWidth(68).OnClick(func() { a.problem.open = false })
 	}).Label(a.problem.title)
 }
 

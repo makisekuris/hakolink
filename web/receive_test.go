@@ -42,9 +42,14 @@ func TestReceivePage(t *testing.T) {
 	if !strings.Contains(markup, `<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,`+favicon+`">`) {
 		t.Error("GET must include the embedded HakoLink favicon")
 	}
-	wordmark := base64.StdEncoding.EncodeToString([]byte(assets.WordmarkSVG))
-	if !strings.Contains(markup, `src="data:image/svg+xml;base64,`+wordmark+`" alt="HakoLink"`) {
-		t.Error("GET must include the embedded HakoLink wordmark with alternative text")
+	logo := base64.StdEncoding.EncodeToString([]byte(assets.LockupLightSVG))
+	if !strings.Contains(markup, `<span lang="en">Powered by</span>`) ||
+		!strings.Contains(markup, `src="data:image/svg+xml;base64,`+logo+`" alt="HakoLink"`) {
+		t.Error("GET must render the Powered by label and the embedded HakoLink logo")
+	}
+	if !strings.Contains(markup, `href="https://github.com/makisekuris/hakolink" target="_blank" rel="noreferrer"`) ||
+		!strings.Contains(markup, `aria-label="HakoLink 的 GitHub 仓库（在新标签页打开）"`) {
+		t.Error("GET must provide a labeled link that opens the HakoLink GitHub repository in a new tab without a referrer")
 	}
 
 	head := httptest.NewRecorder()

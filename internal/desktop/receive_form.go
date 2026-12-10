@@ -18,11 +18,11 @@ import (
 const mebibyte = 1 << 20
 
 type receiveForm struct {
-	open, noExpiry         bool
-	minutes, maxMiB, issue string
-	space                  share.ReceiveSpace
-	spaceErr               error
-	estimatedSpace         bool
+	open, noExpiry              bool
+	key, minutes, maxMiB, issue string
+	space                       share.ReceiveSpace
+	spaceErr                    error
+	estimatedSpace              bool
 }
 
 func (a *application) newReceiveForm() {
@@ -87,14 +87,15 @@ func (a *application) confirmReceive(lifetime time.Duration, maxBytes int64) {
 		}
 	}
 	path, err := a.server.OpenReceive(share.ReceiveOptions{
-		Directory: a.receive.directory, Lifetime: lifetime, MaxBytes: maxBytes, OnStart: a.onReceiveStart(),
+		Key: f.key, Directory: a.receive.directory, Lifetime: lifetime, MaxBytes: maxBytes, OnStart: a.onReceiveStart(),
 	})
 	if err != nil {
 		a.receive.previewSpace()
 		f.issue = "无法开启接收链接：" + err.Error()
 		return
 	}
+	number := a.receive.sessionNumber(path)
 	f.open = false
 	a.receive.list.ScrollTo(0, ui.Start)
-	a.showReceiveLinks(path, len(a.server.ReceiveSnapshot())+len(a.receive.previous))
+	a.showReceiveLinks(path, number)
 }

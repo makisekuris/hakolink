@@ -17,9 +17,9 @@ import (
 var receiveAssets embed.FS
 
 var (
-	receivePage     = template.Must(template.ParseFS(receiveAssets, "receive.html", "receive.css", "receive.js"))
-	receiveWordmark = svgDataURL(assets.WordmarkSVG)
-	receiveFavicon  = svgDataURL(assets.FaviconSVG)
+	receivePage    = template.Must(template.ParseFS(receiveAssets, "receive.html", "receive.css", "receive.js"))
+	receiveLogo    = svgDataURL(assets.LockupLightSVG)
+	receiveFavicon = svgDataURL(assets.FaviconSVG)
 )
 
 // svgDataURL wraps bundled artwork for a page that needs no asset requests.
@@ -35,9 +35,9 @@ func ServeReceivePage(w http.ResponseWriter, r *http.Request, maxBytes int64, ex
 		ExpiresAt     string
 		DeadlineLabel string
 		ServerNowMS   int64
-		Wordmark      template.URL
+		Logo          template.URL
 		Favicon       template.URL
-	}{MaxBytes: maxBytes, Wordmark: receiveWordmark, Favicon: receiveFavicon}
+	}{MaxBytes: maxBytes, Logo: receiveLogo, Favicon: receiveFavicon}
 	if !expiresAt.IsZero() {
 		deadline := expiresAt.UTC()
 		data.ExpiresAt = deadline.Format("2006-01-02T15:04:05.000Z")

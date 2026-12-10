@@ -16,26 +16,48 @@ func (a *application) receiveFormDialog(c *ui.Context) {
 		ui.Text(c, "新建接收会话").Role(ui.RoleHeading).FontSize(20).FontWeight(650)
 		var lifetime time.Duration
 		var maxBytes int64
-		var lifetimeErr, sizeErr error
+		var valid bool
 		ui.Scroll(c.Key("receive-fields")).Width(min(450, width-92)).MaxHeight(height - 164).Gap(8).Children(func() {
+			keyErr := f.keyField(c)
+			var lifetimeErr, sizeErr error
 			lifetime, lifetimeErr = f.lifetimeField(c)
 			maxBytes, sizeErr = f.fileLimitField(c)
+			valid = keyErr == nil && lifetimeErr == nil && sizeErr == nil
 			ui.Text(c, "保存到 "+a.receive.directory).FontSize(13).TextColor(t.TextMuted).
 				SingleLine().TruncateMiddle().Tooltip(a.receive.directory)
 			if f.estimatedSpace {
 				ui.Text(c, "容量按上级文件夹估算。确认时会创建下载文件夹并重新检查容量。").FontSize(13).TextColor(t.TextMuted)
 			}
-			if f.issue != "" && lifetimeErr == nil && sizeErr == nil {
+			if f.issue != "" && valid {
 				ui.Text(c, f.issue).Role(ui.RoleAlert).TextColor(t.Danger).FontSize(13).Selectable()
 			}
 		})
 		ui.Row(c).Justify(ui.End).Gap(8).Children(func() {
-			ui.Button(c, "取消").OnClick(func() { f.open = false })
-			ui.PrimaryButton(c, "确认开启").Disabled(lifetimeErr != nil || sizeErr != nil).OnClick(func() {
+			desktopButton(c, "取消", buttonOutline, false).OnClick(func() { f.open = false })
+			desktopButton(c, "确认开启", buttonPrimary, !valid).OnClick(func() {
 				a.confirmReceive(lifetime, maxBytes)
 			})
 		})
 	}).Label("新建接收会话")
+}
+
+func (f *receiveForm) keyField(c *ui.Context) error {
+	t := c.Theme()
+	var input ui.Element
+	ui.Row(c).Gap(12).Children(func() {
+		label := ui.Text(c, "接收码")
+		hint := ui.Text(c, "4 位英文字母或数字，区分大小写。留空随机生成。").Grow(1).FontSize(13).TextColor(t.TextMuted)
+		input = ui.TextInput(c.Key("receive-key"), &f.key).LabelledBy(label).DescribedBy(hint).Width(90).Height(34)
+	})
+	if input.Changed() {
+		f.issue = ""
+	}
+	err := share.ValidateReceiveKey(f.key)
+	if err != nil {
+		message := ui.Text(c, err.Error()).Role(ui.RoleAlert).TextColor(t.Danger).FontSize(13)
+		input.Invalid(true).ErrorMessage(message).BorderColor(t.Danger)
+	}
+	return err
 }
 
 func (f *receiveForm) lifetimeField(c *ui.Context) (time.Duration, error) {

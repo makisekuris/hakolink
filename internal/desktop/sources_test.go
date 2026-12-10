@@ -119,7 +119,8 @@ func TestArchivedSourceWarningAndRecovery(t *testing.T) {
 	if _, ok := v.Access(warning); ok {
 		t.Fatal("restoring the saved file left a warning")
 	}
-	if b, ok := v.AccessByRole(ui.RoleToggleButton, toggle); !ok || b.Disabled || b.Checked || v.HasText(shareLinksLabel) {
+	_, hasCopy := v.AccessByRole(ui.RoleButton, "分享 / 复制 "+file.Name+" 的链接")
+	if b, ok := v.AccessByRole(ui.RoleToggleButton, toggle); !ok || b.Disabled || b.Checked || hasCopy {
 		t.Fatalf("restoring a source should allow a new share: %+v", b)
 	}
 }
@@ -170,8 +171,9 @@ func TestPausedLinkAndDrainingSourceStates(t *testing.T) {
 		v := ui.NewTester(func(c *ui.Context) { a.file(c, rows[0]) }, 550, 200)
 		button, ok := v.AccessByRole(ui.RoleToggleButton, "共享 "+meta.Name)
 		mark, warned := v.AccessByRole(ui.RoleButton, "查看 "+meta.Name+" 的源文件问题")
+		_, hasCopy := v.AccessByRole(ui.RoleButton, "分享 / 复制 "+meta.Name+" 的链接")
 		if !ok || button.Disabled || !button.Checked || !warned || !strings.Contains(mark.Description, current.Source.Detail) ||
-			v.HasText(shareLinksLabel) || !v.HasText("已暂停") || !v.HasText(draining.Active[0].IP) {
+			hasCopy || !v.HasText("已暂停") || !v.HasText(draining.Active[0].IP) {
 			t.Fatalf("paused link controls: %+v, %+v, %v", button, mark, v.Texts())
 		}
 	}

@@ -72,7 +72,7 @@ func TestRemoveArchivedShareConfirmation(t *testing.T) {
 	rows := store.Files()
 	remaining, ok := v.AccessByRole(ui.RoleButton, "从列表删除 "+name)
 	if a.removal.open || len(rows) != 1 || rows[0].File.Path != other.Path ||
-		len(store.Downloads(file.Path)) != 0 || len(store.Downloads(other.Path)) != 1 || !ok || remaining.Description != other.Path {
+		len(store.Downloads(file.Path)) != 0 || len(store.Downloads(other.Path)) != 1 || !ok || !strings.HasSuffix(remaining.Description, "\n"+other.Path) {
 		t.Fatalf("removing one archived path affected the wrong row: %v, %+v", rows, remaining)
 	}
 }
