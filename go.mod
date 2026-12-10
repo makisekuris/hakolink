@@ -8,6 +8,7 @@ require (
 	github.com/charmbracelet/x/ansi v0.11.7
 	github.com/charmbracelet/x/term v0.2.2
 	github.com/egoist/mygo v0.11.1
+	golang.org/x/mod v0.41.0
 	golang.org/x/sys v0.48.0
 )
 
