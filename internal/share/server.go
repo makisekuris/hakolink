@@ -11,8 +11,8 @@ import (
 	"sync"
 	"time"
 
-	"lanshare/internal/history"
-	"lanshare/internal/lan"
+	"hakolink/internal/history"
+	"hakolink/internal/lan"
 )
 
 type Transfer struct {

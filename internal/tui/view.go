@@ -13,8 +13,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"lanshare/internal/share"
-	"lanshare/internal/transferfmt"
+	"hakolink/internal/share"
+	"hakolink/internal/transferfmt"
 )
 
 var (

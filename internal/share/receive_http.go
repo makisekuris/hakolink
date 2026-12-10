@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"lanshare/web"
+	"hakolink/web"
 )
 
 const (

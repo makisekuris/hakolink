@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"lanshare/internal/history"
-	"lanshare/internal/lan"
+	"hakolink/internal/history"
+	"hakolink/internal/lan"
 )
 
 const (

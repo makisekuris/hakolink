@@ -6,9 +6,9 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"lanshare/internal/history"
-	"lanshare/internal/share"
-	"lanshare/internal/transferfmt"
+	"hakolink/internal/history"
+	"hakolink/internal/share"
+	"hakolink/internal/transferfmt"
 )
 
 func fileRequests(c *ui.Context, file share.Share, downloads []history.Download) {

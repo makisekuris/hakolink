@@ -8,7 +8,7 @@ import (
 	"sync"
 	"testing"
 
-	"lanshare/internal/history"
+	"hakolink/internal/history"
 )
 
 func TestInterruptedDownloadResumesSameHistory(t *testing.T) {

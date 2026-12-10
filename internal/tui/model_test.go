@@ -12,9 +12,9 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"lanshare/internal/history"
-	"lanshare/internal/lan"
-	"lanshare/internal/share"
+	"hakolink/internal/history"
+	"hakolink/internal/lan"
+	"hakolink/internal/share"
 )
 
 func newTestReceiver(t *testing.T, settings LinkSettings) *model {

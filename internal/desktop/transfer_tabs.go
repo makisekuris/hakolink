@@ -5,7 +5,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"lanshare/internal/share"
+	"hakolink/internal/share"
 )
 
 func (a *application) transferTabs(c *ui.Context, files []share.Share) {

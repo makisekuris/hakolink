@@ -11,9 +11,9 @@ import (
 	"github.com/adrg/xdg"
 	"github.com/charmbracelet/x/term"
 
-	"lanshare/internal/buildinfo"
-	"lanshare/internal/share"
-	"lanshare/internal/tui"
+	"hakolink/internal/buildinfo"
+	"hakolink/internal/share"
+	"hakolink/internal/tui"
 )
 
 func main() {

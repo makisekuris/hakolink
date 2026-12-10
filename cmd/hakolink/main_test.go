@@ -11,9 +11,9 @@ import (
 
 	"github.com/adrg/xdg"
 
-	"lanshare/internal/buildinfo"
-	"lanshare/internal/share"
-	"lanshare/internal/tui"
+	"hakolink/internal/buildinfo"
+	"hakolink/internal/share"
+	"hakolink/internal/tui"
 )
 
 func TestReceiveOptions(t *testing.T) {

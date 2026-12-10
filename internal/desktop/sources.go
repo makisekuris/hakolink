@@ -5,8 +5,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"lanshare/internal/history"
-	"lanshare/internal/share"
+	"hakolink/internal/history"
+	"hakolink/internal/share"
 )
 
 // The window owns these results. Each saved version gets a separate slot.

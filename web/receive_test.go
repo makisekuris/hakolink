@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"lanshare/assets"
+	"hakolink/assets"
 )
 
 func TestReceivePage(t *testing.T) {

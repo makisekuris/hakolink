@@ -1,4 +1,4 @@
-module lanshare
+module hakolink
 
 go 1.27.3
 

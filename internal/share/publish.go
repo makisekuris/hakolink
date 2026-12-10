@@ -12,7 +12,7 @@ import (
 	"time"
 	"unicode"
 
-	"lanshare/internal/history"
+	"hakolink/internal/history"
 )
 
 // Share selects the current file at path. A changed file gets a new URL.

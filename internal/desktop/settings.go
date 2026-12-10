@@ -7,7 +7,7 @@ import (
 
 	"github.com/egoist/mygo/plugins/preferences"
 
-	"lanshare/internal/share"
+	"hakolink/internal/share"
 )
 
 const preferencesKey = "transfers"

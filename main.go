@@ -3,8 +3,8 @@ package main
 import (
 	"log"
 
-	"lanshare/internal/desktop"
-	"lanshare/internal/lan"
+	"hakolink/internal/desktop"
+	"hakolink/internal/lan"
 )
 
 func main() {

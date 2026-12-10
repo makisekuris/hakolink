@@ -8,7 +8,7 @@ import (
 	"runtime"
 	"syscall"
 
-	"lanshare/internal/lan"
+	"hakolink/internal/lan"
 )
 
 // DefaultPort is the preferred HTTP port for the sharing service.

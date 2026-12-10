@@ -9,7 +9,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
-	"lanshare/internal/share"
+	"hakolink/internal/share"
 )
 
 type receiveControls struct {

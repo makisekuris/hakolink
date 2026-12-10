@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"lanshare/internal/history"
+	"hakolink/internal/history"
 )
 
 const contentCheckInterval = 250 * time.Millisecond

@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"lanshare/internal/history"
+	"hakolink/internal/history"
 )
 
 type pausedDownloadHeaders struct {

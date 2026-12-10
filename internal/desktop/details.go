@@ -8,8 +8,8 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/mobile"
 
-	"lanshare/internal/history"
-	"lanshare/internal/share"
+	"hakolink/internal/history"
+	"hakolink/internal/share"
 )
 
 type drawerState struct {

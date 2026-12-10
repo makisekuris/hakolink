@@ -7,7 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"lanshare/internal/buildinfo"
+	"hakolink/internal/buildinfo"
 )
 
 type releaseStatus struct {

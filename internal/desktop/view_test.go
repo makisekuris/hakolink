@@ -11,10 +11,10 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"lanshare/internal/buildinfo"
-	"lanshare/internal/history"
-	"lanshare/internal/lan"
-	"lanshare/internal/share"
+	"hakolink/internal/buildinfo"
+	"hakolink/internal/history"
+	"hakolink/internal/lan"
+	"hakolink/internal/share"
 )
 
 func TestBrandHeadingAtMinimumSize(t *testing.T) {

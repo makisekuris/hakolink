@@ -8,10 +8,10 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"lanshare/internal/history"
-	"lanshare/internal/lan"
-	"lanshare/internal/share"
-	"lanshare/internal/tui"
+	"hakolink/internal/history"
+	"hakolink/internal/lan"
+	"hakolink/internal/share"
+	"hakolink/internal/tui"
 )
 
 func receive(options receiveOptions, stdin, stdout *os.File) (err error) {

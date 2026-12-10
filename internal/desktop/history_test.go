@@ -8,7 +8,7 @@ import (
 
 	"github.com/egoist/mygo"
 
-	"lanshare/internal/history"
+	"hakolink/internal/history"
 )
 
 func TestStartupUsesAdjacentDataDirectory(t *testing.T) {

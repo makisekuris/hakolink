@@ -25,7 +25,7 @@ ifeq ($(GOOS),darwin)
 		sed -e "s/@VERSION@/$${version%%-*}/" -e "s/@BUNDLE_BUILD@/$$build/" \
 			packaging/macos/Info.plist > "$(MACOS_CONTENTS)/Info.plist"
 	cp assets/App/Desktop/HakoLink-App-Light.icns "$(MACOS_CONTENTS)/Resources/HakoLink.icns"
-	CGO_ENABLED=0 GOOS=$(GOOS) GOARCH=$(GOARCH) $(GO) build -trimpath -o "$(MACOS_CONTENTS)/MacOS/lanshare" .
+	CGO_ENABLED=0 GOOS=$(GOOS) GOARCH=$(GOARCH) $(GO) build -trimpath -o "$(MACOS_CONTENTS)/MacOS/hakolink" .
 else ifeq ($(GOOS),linux)
 	mkdir -p "$(LINUX_SHARE)/applications" "$(LINUX_ICONS)/scalable/apps" "$(LINUX_ICONS)/48x48/apps"
 	cp packaging/linux/hakolink-desktop.desktop "$(LINUX_SHARE)/applications/"

@@ -7,7 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"lanshare/internal/share"
+	"hakolink/internal/share"
 )
 
 func TestReceiveSpaceFeedbackAtMinimumSize(t *testing.T) {

@@ -30,7 +30,7 @@ require_file() {
 case "$target_os" in
   darwin)
     require_file "$build_dir/HakoLink.app/Contents/Info.plist"
-    require_file "$build_dir/HakoLink.app/Contents/MacOS/lanshare"
+    require_file "$build_dir/HakoLink.app/Contents/MacOS/hakolink"
     require_file "$build_dir/HakoLink.app/Contents/Resources/HakoLink.icns"
     ditto -c -k --keepParent --norsrc "$build_dir/HakoLink.app" "$archive.zip"
     ;;

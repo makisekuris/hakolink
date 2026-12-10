@@ -5,9 +5,9 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"lanshare/internal/history"
-	"lanshare/internal/lan"
-	"lanshare/internal/share"
+	"hakolink/internal/history"
+	"hakolink/internal/lan"
+	"hakolink/internal/share"
 )
 
 func TestReceiveSessionReusesKeyAfterRestart(t *testing.T) {

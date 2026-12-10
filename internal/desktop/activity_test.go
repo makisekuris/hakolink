@@ -8,8 +8,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"lanshare/internal/history"
-	"lanshare/internal/share"
+	"hakolink/internal/history"
+	"hakolink/internal/share"
 )
 
 func TestTransferTabsCountLiveWorkAcrossRevocation(t *testing.T) {

@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"lanshare/internal/history"
+	"hakolink/internal/history"
 )
 
 func TestSavedSourceAndExplicitSelection(t *testing.T) {

@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"lanshare/internal/history"
+	"hakolink/internal/history"
 )
 
 var epoch = time.Date(2026, 12, 7, 9, 0, 0, 0, time.UTC)

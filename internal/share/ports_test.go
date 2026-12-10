@@ -8,7 +8,7 @@ import (
 	"syscall"
 	"testing"
 
-	"lanshare/internal/lan"
+	"hakolink/internal/lan"
 )
 
 func TestDynamicPortRetriesReleaseEveryAttempt(t *testing.T) {

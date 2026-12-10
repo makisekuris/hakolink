@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"syscall"
 
-	"lanshare/internal/history"
+	"hakolink/internal/history"
 )
 
 type SourceKind uint8

@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"lanshare/internal/lan"
+	"hakolink/internal/lan"
 )
 
 func startTestServer(t *testing.T, addresses []lan.Address, port uint16) *Server {

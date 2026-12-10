@@ -10,14 +10,12 @@ AGENTS.md
 /dist/
 /hakolink
 /hakolink-desktop
-/lanshare
 *.exe
 *.test
 /coverage.out
 
 # Local application data
 /hakolink_data/
-/LanShare/
 
 # Editor and operating system files
 /.vscode/

@@ -12,7 +12,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"lanshare/internal/share"
+	"hakolink/internal/share"
 )
 
 const mebibyte = 1 << 20

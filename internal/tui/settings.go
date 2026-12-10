@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"lanshare/internal/share"
+	"hakolink/internal/share"
 )
 
 const AutoMaxMiB = "auto"

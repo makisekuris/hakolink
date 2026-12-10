@@ -6,8 +6,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"lanshare/internal/share"
-	"lanshare/internal/transferfmt"
+	"hakolink/internal/share"
+	"hakolink/internal/transferfmt"
 )
 
 func (a *application) receiveSessions(c *ui.Context, live []share.ReceiveSession) {

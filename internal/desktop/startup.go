@@ -9,8 +9,8 @@ import (
 	_ "github.com/egoist/mygo/locales/zh-Hans"
 	"github.com/egoist/mygo/ui"
 
-	"lanshare/internal/history"
-	"lanshare/internal/lan"
+	"hakolink/internal/history"
+	"hakolink/internal/lan"
 )
 
 // Run opens the desktop window. Call it from the main goroutine.

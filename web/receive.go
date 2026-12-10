@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"time"
 
-	"lanshare/assets"
+	"hakolink/assets"
 )
 
 //go:embed receive.html receive.css receive.js

@@ -5,8 +5,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"lanshare/internal/history"
-	"lanshare/internal/share"
+	"hakolink/internal/history"
+	"hakolink/internal/share"
 )
 
 func (a *application) fileQueue(c *ui.Context, files []share.Share) {

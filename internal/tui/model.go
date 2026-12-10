@@ -7,7 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"lanshare/internal/share"
+	"hakolink/internal/share"
 )
 
 type model struct {
