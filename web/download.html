@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    {{template "page-head" .Brand}}
+    <title>下载文件 · HakoLink</title>
+    <style>{{template "download.css"}}</style>
+  </head>
+  <body>
+    <main class="card">
+      <header>
+        <h1 class="download-name" dir="auto">{{.Name}}</h1>
+        <p>{{.Size}}</p>
+      </header>
+      <a id="download-file" href="?download=1" download>下载文件</a>
+      <p class="download-hint">如果下载没有自动开始，请点击上方按钮。</p>
+    </main>
+    {{template "page-footer" .Brand}}
+    <script>document.getElementById('download-file').click();</script>
+  </body>
+</html>

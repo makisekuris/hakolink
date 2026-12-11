@@ -37,6 +37,10 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	session, status := s.authorizeReceive(path, ip, r.Method)
 	if status != http.StatusOK {
+		if status == http.StatusNotFound {
+			serveLinkNotFound(w, r, web.ReceiveLink)
+			return
+		}
 		if status == http.StatusTooManyRequests {
 			w.Header().Set("Retry-After", "60")
 		}

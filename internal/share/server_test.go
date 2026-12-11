@@ -73,7 +73,7 @@ func TestDownloadRangesHeadAndCounters(t *testing.T) {
 	s := handlerServer(t)
 	data := []byte("0123456789abcdef")
 	_, f := addFile(t, s, "说明 1.txt", data)
-	head := request(s, "HEAD", f.LinkPath, nil)
+	head := request(s, "HEAD", f.LinkPath, map[string]string{"Accept": "text/html"})
 	kind, params, err := mime.ParseMediaType(head.Header().Get("Content-Disposition"))
 	if err != nil || kind != "attachment" || params["filename"] != f.Name {
 		t.Fatalf("attachment header = %q, %v", head.Header().Get("Content-Disposition"), err)
@@ -81,8 +81,8 @@ func TestDownloadRangesHeadAndCounters(t *testing.T) {
 	if head.Code != 200 || head.Body.Len() != 0 || head.Header().Get("Content-Length") != strconv.Itoa(len(data)) {
 		t.Fatalf("HEAD = %d, %d bytes, headers %v", head.Code, head.Body.Len(), head.Header())
 	}
-	get := request(s, "GET", f.LinkPath, nil)
-	part := request(s, "GET", f.LinkPath, map[string]string{"Range": "bytes=2-5"})
+	get := request(s, "GET", f.LinkPath, map[string]string{"Accept": "*/*"})
+	part := request(s, "GET", f.LinkPath, map[string]string{"Range": "bytes=2-5", "Accept": "text/html"})
 	if get.Code != 200 || !bytes.Equal(get.Body.Bytes(), data) || part.Code != 206 || part.Body.String() != "2345" {
 		t.Fatalf("full and partial responses = %d %q, %d %q", get.Code, get.Body, part.Code, part.Body)
 	}

@@ -14,13 +14,14 @@ import (
 	"time"
 
 	"hakolink/internal/history"
+	"hakolink/web"
 )
 
 const contentCheckInterval = 250 * time.Millisecond
 
 func (s *Server) serveFile(out http.ResponseWriter, r *http.Request) {
 	id, ok := strings.CutPrefix(r.URL.EscapedPath(), downloadPrefix)
-	if !ok || id == "" {
+	if !ok {
 		http.NotFound(out, r)
 		return
 	}
@@ -28,7 +29,7 @@ func (s *Server) serveFile(out http.ResponseWriter, r *http.Request) {
 	f := s.files[id]
 	if f == nil || f.share.Revoked {
 		s.mu.Unlock()
-		http.NotFound(out, r)
+		serveLinkNotFound(out, r, web.DownloadLink)
 		return
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -48,11 +49,18 @@ func (s *Server) serveFile(out http.ResponseWriter, r *http.Request) {
 	revoked, unavailable := f.share.Revoked, f.share.Source.Kind == SourceUnavailable
 	s.mu.Unlock()
 	if revoked {
-		http.NotFound(out, r)
+		serveLinkNotFound(out, r, web.DownloadLink)
 		return
 	}
 	if unavailable {
 		http.Error(out, http.StatusText(http.StatusServiceUnavailable), http.StatusServiceUnavailable)
+		return
+	}
+	out.Header().Add("Vary", "Accept")
+	out.Header().Set("X-Content-Type-Options", "nosniff")
+	if r.Method == http.MethodGet && r.Header.Get("Range") == "" &&
+		r.URL.Query().Get("download") != "1" && acceptsHTML(r.Header.Values("Accept")) {
+		web.ServeDownloadPage(out, r, f.share.Name, f.share.Size)
 		return
 	}
 	if r.Method == http.MethodGet {
@@ -65,7 +73,6 @@ func (s *Server) serveFile(out http.ResponseWriter, r *http.Request) {
 		defer stopInterrupt()
 	}
 	w.Header().Set("Content-Type", "application/octet-stream")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "no-store")
 	content := io.NewSectionReader(f.file, 0, f.share.Size)
 	http.ServeContent(w, r, f.share.Name, f.share.ModifiedAt, content)

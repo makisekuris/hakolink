@@ -146,8 +146,8 @@ func TestTemporarySourceErrorRecoversSameURL(t *testing.T) {
 		t.Fatal("temporary source error left a copyable URL")
 	}
 	for _, method := range []string{"GET", "HEAD"} {
-		if got := request(s, method, f.LinkPath, map[string]string{"Range": "bytes=1-"}); got.Code != http.StatusServiceUnavailable {
-			t.Fatalf("%s returned %d on a temporary lookup failure", method, got.Code)
+		if got := request(s, method, f.LinkPath, map[string]string{"Range": "bytes=1-", "Accept": "text/html"}); got.Code != http.StatusServiceUnavailable || got.Header().Get("Content-Type") != "text/plain; charset=utf-8" {
+			t.Fatalf("%s returned %d with %v on a temporary lookup failure", method, got.Code, got.Header())
 		}
 	}
 	if _, err := s.Share(path); err == nil || len(s.store.Downloads(path)) != 0 {

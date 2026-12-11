@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    {{template "page-head" .Brand}}
+    <title>{{.Title}} · HakoLink</title>
+  </head>
+  <body>
+    <main class="card">
+      <header>
+        <h1>{{.Title}}</h1>
+        <p>请检查链接是否复制完整。{{if .CaseSensitive}}手动输入时，请留意大小写。{{end}}</p>
+        <p>如果仍然打不开，请向{{.Contact}}索要新链接。</p>
+      </header>
+    </main>
+    {{template "page-footer" .Brand}}
+  </body>
+</html>

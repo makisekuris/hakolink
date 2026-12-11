@@ -1,0 +1,31 @@
+.download-name {
+  overflow-wrap: anywhere;
+}
+
+#download-file {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 3rem;
+  margin-block-start: 1.5rem;
+  padding-inline: 1rem;
+  border-radius: 0.5rem;
+  background: var(--primary);
+  color: #fff;
+  font-weight: 550;
+  text-decoration: none;
+}
+
+#download-file:hover {
+  background: #27272a;
+}
+
+#download-file:focus-visible {
+  outline: 2px solid #3f3f46;
+  outline-offset: 3px;
+}
+
+.download-hint {
+  margin: 0.75rem 0 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+}

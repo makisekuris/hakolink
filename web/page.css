@@ -1,0 +1,75 @@
+:root {
+  color-scheme: light;
+  font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  color: #18181b;
+  background: #fafafa;
+  line-height: 1.5;
+  --border: #e4e4e7;
+  --muted: #52525b;
+  --primary: #18181b;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  row-gap: 1.5rem;
+  justify-items: center;
+  align-items: start;
+  margin: 0;
+  padding: clamp(2rem, 15vh, 8rem) 1rem 2rem;
+}
+
+.card {
+  inline-size: min(100%, 32rem);
+  padding: clamp(1.25rem, 5vw, 2rem);
+  border: 1px solid var(--border);
+  border-radius: 0.875rem;
+  background: #fff;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.06);
+}
+
+h1 {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 650;
+  line-height: 1.25;
+}
+
+header p {
+  margin: 0.5rem 0 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.github-link {
+  display: grid;
+  place-items: center;
+  min-inline-size: 2.5rem;
+  min-block-size: 2.5rem;
+  border-radius: 0.5rem;
+  color: inherit;
+}
+
+.github-link:hover {
+  background: #f4f4f5;
+  color: var(--primary);
+}
+
+.github-link:focus-visible {
+  outline: 2px solid #3f3f46;
+  outline-offset: 3px;
+}
