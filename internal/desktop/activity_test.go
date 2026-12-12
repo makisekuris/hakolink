@@ -8,6 +8,9 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"hakolink/internal/desktop/components"
+	"hakolink/internal/desktop/settings"
+	"hakolink/internal/desktop/sharing"
 	"hakolink/internal/history"
 	"hakolink/internal/share"
 )
@@ -25,7 +28,7 @@ func TestTransferTabsCountLiveWorkAcrossRevocation(t *testing.T) {
 			{Status: share.ReceiveSaved}, {Status: share.ReceiveActive}, {Status: share.ReceiveFailed},
 		}},
 	}
-	tabs := transferTabStates(filesByPath(saved, live), inbox)
+	tabs := transferTabStates(sharing.FilesByPath(saved, live), inbox)
 	if tabs[0].description != "1 个文件可下载，3 个连接正在下载" || tabs[1].status != "正在接收 1 个文件" ||
 		tabs[0].level != activityTransferring || tabs[1].level != activityTransferring {
 		t.Fatalf("republished file and closed receive link: %+v", tabs)
@@ -33,14 +36,14 @@ func TestTransferTabsCountLiveWorkAcrossRevocation(t *testing.T) {
 
 	live[0].Active, live[1].Active = nil, nil
 	inbox[1].Files[1].Status, inbox[1].Status = share.ReceiveSaved, share.ReceiveOpen
-	tabs = transferTabStates(filesByPath(saved, live), inbox)
+	tabs = transferTabStates(sharing.FilesByPath(saved, live), inbox)
 	if tabs[0].status != "1 个文件可下载" || tabs[1].status != "2 个链接等待上传" ||
 		tabs[0].level != activityReady || tabs[1].level != activityReady {
 		t.Fatalf("links ready after transfer: %+v", tabs)
 	}
 
 	inbox[0].Status, inbox[1].Status = share.ReceiveExpired, share.ReceiveRevoked
-	tabs = transferTabStates(filesByPath(saved, nil), inbox)
+	tabs = transferTabStates(sharing.FilesByPath(saved, nil), inbox)
 	if tabs[0].level != activityIdle || tabs[1].level != activityIdle {
 		t.Fatalf("archived files should be idle: %+v", tabs)
 	}
@@ -50,7 +53,7 @@ func TestTransferTabKeyboardAndMinimumLayout(t *testing.T) {
 	files := []share.Share{{File: history.File{Path: "/one", Name: "one"}, ID: "one", Active: []share.Transfer{{}}}}
 	a := &application{server: &share.Server{}}
 	v := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Padding(18, 24).Children(func() { a.transferTabs(c, files) })
+		ui.Column(c).Fill().Padding(18, 24).Children(func() { a.transferTabs(c, files, a.sharingView(), a.receiveView()) })
 	}, minWindowWidth, minWindowHeight)
 	sharing, okShare := v.AccessByRole(ui.RoleTab, "共享文件")
 	inbox, okInbox := v.AccessByRole(ui.RoleTab, "接收文件")
@@ -75,7 +78,7 @@ func TestTransferTabKeyboardAndMinimumLayout(t *testing.T) {
 	if selected, _ := v.AccessByRole(ui.RoleTab, "共享文件"); !selected.Focused || !selected.Selected {
 		t.Fatalf("Home did not return to sharing: %+v", selected)
 	}
-	a.settingsOpen = true
+	a.settings.Open = true
 	v.Frame()
 	if v.DragFiles(275, 200) {
 		t.Fatal("queue accepted a file drop while Settings was open")
@@ -87,7 +90,7 @@ func TestTransferPanelActionsAtMinimumSize(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := &application{history: store, server: &share.Server{}, receive: receiveControls{directory: t.TempDir()}}
+	a := &application{history: store, server: &share.Server{}, settings: settings.Panel{Directory: t.TempDir()}}
 	v := ui.NewTester(a.view, minWindowWidth, minWindowHeight)
 	panels := []struct {
 		name, action, hint, list string
@@ -97,13 +100,13 @@ func TestTransferPanelActionsAtMinimumSize(t *testing.T) {
 	}
 	palettes := []struct {
 		dark   bool
-		colors buttonPalette
+		colors components.Palette
 	}{
-		{false, buttonPalette{
-			fill: ui.Hex("#9f6844"), hover: ui.Hex("#895739"), pressed: ui.Hex("#76492f"), ink: ui.Hex("#ffffff"),
+		{false, components.Palette{
+			Fill: ui.Hex("#9f6844"), Hover: ui.Hex("#895739"), Pressed: ui.Hex("#76492f"), Ink: ui.Hex("#ffffff"),
 		}},
-		{true, buttonPalette{
-			fill: ui.Hex("#c4875c"), hover: ui.Hex("#d59a6e"), pressed: ui.Hex("#dfac87"), ink: ui.Hex("#171717"),
+		{true, components.Palette{
+			Fill: ui.Hex("#c4875c"), Hover: ui.Hex("#d59a6e"), Pressed: ui.Hex("#dfac87"), Ink: ui.Hex("#171717"),
 		}},
 	}
 	for _, populated := range []bool{false, true} {
@@ -112,9 +115,7 @@ func TestTransferPanelActionsAtMinimumSize(t *testing.T) {
 				t.Fatal(err)
 			}
 			const path = "/r/archived"
-			a.receive.previous = []receiveRow{{
-				ReceiveSession: share.ReceiveSession{LinkPath: path, Status: share.ReceiveRevoked}, number: 1,
-			}}
+			a.receive.ServerStopped([]share.ReceiveSession{{LinkPath: path, Status: share.ReceiveRevoked}})
 			v.Frame()
 		}
 		for _, p := range panels {
@@ -133,9 +134,9 @@ func TestTransferPanelActionsAtMinimumSize(t *testing.T) {
 				assertTransferButtonColors(t, v, b, colors)
 				x, y := b.X+b.W/2, b.Y+b.H/2
 				v.Move(x, y)
-				assertTransferButtonColors(t, v, b, buttonPalette{fill: colors.hover, ink: colors.ink})
+				assertTransferButtonColors(t, v, b, components.Palette{Fill: colors.Hover, Ink: colors.Ink})
 				v.Press(x, y)
-				assertTransferButtonColors(t, v, b, buttonPalette{fill: colors.pressed, ink: colors.ink})
+				assertTransferButtonColors(t, v, b, components.Palette{Fill: colors.Pressed, Ink: colors.Ink})
 				v.CancelPress()
 				v.Move(0, 0)
 			}
@@ -150,27 +151,28 @@ func TestTransferPanelActionsAtMinimumSize(t *testing.T) {
 			}
 			bar, foundBar := v.AccessByRole(ui.RoleToolbar, p.name+"操作")
 			list, foundList := v.AccessByRole(ui.RoleList, p.list)
-			if !foundBar || !foundList || !bar.Horizontal || b.X != list.Bounds.X+transferListInset ||
+			if !foundBar || !foundList || !bar.Horizontal || b.X != list.Bounds.X+components.ListInset ||
 				b.Y < bar.Bounds.Y || b.Y+b.H > bar.Bounds.Y+bar.Bounds.H ||
 				bar.Bounds.Y+bar.Bounds.H > list.Bounds.Y || list.Bounds.H <= 0 {
 				t.Fatalf("%s populated panel: button %v, toolbar %v, list %v", p.name, b, bar, list)
 			}
 		}
 	}
-	a.picking, a.receive.choosing = true, true
+	a.settings.Choosing = true
 	v.Frame()
-	for _, p := range panels {
-		if err := v.Click(p.name); err != nil {
-			t.Fatal(err)
-		}
-		if action, ok := v.AccessByRole(ui.RoleButton, p.action); !ok || !action.Disabled {
-			t.Fatalf("%s action while the picker is open: %+v", p.name, action)
-		}
+	if action, ok := v.AccessByRole(ui.RoleButton, "添加接收链接"); !ok || !action.Disabled {
+		t.Fatalf("receive action while choosing a directory: %+v", action)
+	}
+	a.server = nil
+	if err := v.Click("共享文件"); err != nil {
+		t.Fatal(err)
+	}
+	if action, ok := v.AccessByRole(ui.RoleButton, "添加共享"); !ok || !action.Disabled {
+		t.Fatalf("share action while offline: %+v", action)
 	}
 }
 
 func TestTransferCardSummaryInsetsAtMinimumSize(t *testing.T) {
-	const cardLabel = "transfer card"
 	a := &application{server: &share.Server{}}
 	file := share.Share{
 		ID: "shared", File: history.File{Path: "/旅行照片.jpg", Name: "旅行照片.jpg", Size: 1024},
@@ -181,19 +183,19 @@ func TestTransferCardSummaryInsetsAtMinimumSize(t *testing.T) {
 		draw                           func(*ui.Context)
 	}{
 		{file.Name, "1.0 KiB", "共享 " + file.Name, "分享 / 复制 " + file.Name + " 的链接",
-			func(c *ui.Context) { a.file(c, file) }},
+			func(c *ui.Context) { a.sharingView().List(c, []share.Share{file}, false) }},
 		{"接收会话 1", "不失效", "接收会话 1 · 接收链接", "分享 / 复制 接收会话 1 的链接",
-			func(c *ui.Context) { a.receiveSessionCard(c, inbox, 1, true) }},
+			func(c *ui.Context) { a.receiveView().List(c, []share.ReceiveSession{inbox}) }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.title, func(t *testing.T) {
 			view := ui.NewTester(func(c *ui.Context) {
-				c.SetTheme(desktopTheme(c.Theme()))
+				c.SetTheme(components.Theme(c.Theme()))
 				ui.Column(c).Fill().Padding(20, 24).Children(func() {
-					ui.Column(c).Role(ui.RoleGroup).Label(cardLabel).Children(func() { tt.draw(c) })
+					tt.draw(c)
 				})
 			}, minWindowWidth, minWindowHeight)
-			card, hasCard := view.AccessByRole(ui.RoleGroup, cardLabel)
+			card, hasCard := view.AccessByRole(ui.RoleListItem, "")
 			title, hasTitle := view.Find(tt.title)
 			subtitle, hasSubtitle := view.Find(tt.subtitle)
 			toggle, hasToggle := view.AccessByRole(ui.RoleSwitch, tt.toggle)
@@ -248,7 +250,7 @@ func TestActivityPaintOnlyWhileTransferring(t *testing.T) {
 		ui.Column(c).Fill().Children(func() {
 			transferTabList(c, &tab, transferTabStates(nil, inbox))
 			if len(inbox[0].Files) > 0 {
-				a.receiveFileRow(c, inbox[0].Files[0], inbox[0].Status == share.ReceiveOpen)
+				a.receiveView().List(c, inbox)
 			}
 		})
 	}, 500, 240, ui.TesterOptions{Now: time.Unix(100, 0)})
@@ -271,7 +273,9 @@ func TestActivityPaintOnlyWhileTransferring(t *testing.T) {
 	if v.FramePending() || !found || bar.Now >= 0 || !v.HasText("正在接收 1 个文件") {
 		t.Fatalf("reduced motion for an unknown-length upload: %+v, pending %v", bar, v.FramePending())
 	}
+	// Allow the list switch to change while reduced motion is still enabled.
 	inbox[0].Files[0].Status, inbox[0].Status = share.ReceiveSaved, share.ReceiveOpen
+	v.Frame()
 	v.SetPreferences(ui.Preferences{TextScale: 1})
 	if v.FramePending() || !v.HasText("等待上传") {
 		t.Fatalf("ready link and saved upload continued animating: %v", v.Texts())

@@ -40,20 +40,21 @@ func TestNetworkLinkChoicesAtMinimumSize(t *testing.T) {
 			t.Fatalf("missing network information %q: %v", want, v.Texts())
 		}
 	}
-	scroll, ok := v.AccessByRole(ui.RoleScroll, "")
-	if !ok {
-		t.Fatal("missing scrollable list of network links")
-	}
+	scroll := visibleBounds(t, v, ui.RoleScroll, "")
+	title := visibleBounds(t, v, ui.RoleHeading, a.links.title)
+	closeButton := visibleBounds(t, v, ui.RoleButton, "关闭分享窗口")
+	checkAlignment(t, "link list left edge", title.X, scroll.X)
+	checkAlignment(t, "link dialog header", title.Y+title.H/2, closeButton.Y+closeButton.H/2)
 	for i, link := range links {
 		if i == 3 {
 			v.Scroll(275, 230, 0, 1000)
 		}
 		name := "复制 " + link.Network.Prefix.Addr().String() + " 的链接"
 		item, ok := v.AccessByRole(ui.RoleButton, name)
-		if !ok || !item.Focusable || item.Offscreen || item.Bounds.H < 20 ||
-			item.Bounds.X != scroll.Bounds.X || item.Bounds.W != scroll.Bounds.W {
-			t.Fatalf("%q must fill the scroll viewport at minimum size: item %v, viewport %v", name, item.Bounds, scroll.Bounds)
+		if !ok || !item.Focusable || item.Offscreen || item.Bounds.H < 20 || item.Bounds.X != scroll.X {
+			t.Fatalf("invalid network link %q at minimum size: item %v, viewport %v", name, item.Bounds, scroll)
 		}
+		checkAlignment(t, "link right edge", closeButton.X+closeButton.W, item.Bounds.X+item.Bounds.W)
 		if err := v.Click(link.URL); err != nil {
 			t.Fatal(err)
 		}

@@ -5,6 +5,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"hakolink/internal/desktop/receive"
+	"hakolink/internal/desktop/sharing"
 	"hakolink/internal/share"
 )
 
@@ -21,29 +23,10 @@ type transferTabState struct {
 	level                     activityLevel
 }
 
-func hasShareLink(file share.Share) bool {
-	return file.ID != "" && !file.Revoked
-}
-
-func published(file share.Share) bool {
-	return hasShareLink(file) && (file.Source.Kind == share.SourceOK || file.Source.Kind == share.SourceUnchecked)
-}
-
-func activeReceiveCount(files []share.ReceivedFile) int {
-	active := 0
-	for _, file := range files {
-		if file.Status != share.ReceiveActive {
-			continue
-		}
-		active++
-	}
-	return active
-}
-
 func transferTabStates(files []share.Share, inbox []share.ReceiveSession) [2]transferTabState {
 	shared, downloads := 0, 0
 	for _, f := range files {
-		if published(f) {
+		if sharing.Published(f) {
 			shared++
 		}
 		downloads += len(f.Active)
@@ -53,7 +36,7 @@ func transferTabStates(files []share.Share, inbox []share.ReceiveSession) [2]tra
 		if session.Status == share.ReceiveOpen {
 			open++
 		}
-		uploads += activeReceiveCount(session.Files)
+		uploads += receive.ActiveCount(session.Files)
 	}
 
 	out := transferTabState{name: "共享文件", status: "暂无共享"}

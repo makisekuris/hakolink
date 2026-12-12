@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"hakolink/assets"
+	"hakolink/internal/desktop/components"
 )
 
 func TestSealedHeroMatchesNativeSVGResolution(t *testing.T) {
@@ -19,7 +20,7 @@ func TestSealedHeroMatchesNativeSVGResolution(t *testing.T) {
 		view.SetScale(scale)
 		view.Advance(sealDuration)
 		reference := ui.Render(func(c *ui.Context) {
-			ui.Box(c).Fill().Background(desktopTheme(ui.LightTheme()).Background).Draw(func(p *ui.Painter, r ui.Rect) {
+			ui.Box(c).Fill().Background(components.Theme(ui.LightTheme()).Background).Draw(func(p *ui.Painter, r ui.Rect) {
 				p.Image(icon, ui.Rect{X: (r.W - side) / 2, Y: (r.H - side) / 2, W: side, H: side}, ui.Contain)
 			})
 		}, width, height, scale)
@@ -41,7 +42,7 @@ func TestStartupMarkAnimation(t *testing.T) {
 
 	first := startupInk(active, brown)
 	if first.Empty() || !startupCentered(first, width, height) || startupOverlaps(first, heading.Bounds) ||
-		!startupAllColor(active.Image(), heading.Bounds, desktopTheme(ui.LightTheme()).Background) {
+		!startupAllColor(active.Image(), heading.Bounds, components.Theme(ui.LightTheme()).Background) {
 		t.Fatalf("startup hero should be centered, isolated and wordmark-free: %v, heading %v", first, heading.Bounds)
 	}
 
@@ -111,7 +112,7 @@ func TestStartupMarkAcceptsInputWhileAnimating(t *testing.T) {
 	a := &application{startupMark: &startupMark{}}
 	v := ui.NewTester(a.view, 550, 420)
 	v.Advance(100 * time.Millisecond)
-	if err := v.Click("设置"); err != nil || !a.settingsOpen || !a.startupMark.done {
+	if err := v.Click("设置"); err != nil || !a.settings.Open || !a.startupMark.done {
 		t.Fatalf("input should open settings and finish startup: %v", err)
 	}
 }

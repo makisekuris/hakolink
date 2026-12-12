@@ -5,22 +5,9 @@ import (
 	"runtime"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
 
 	"hakolink/assets"
 )
-
-var (
-	brandLight = ui.MustParseSVG([]byte(assets.LockupLightSVG))
-	brandDark  = ui.MustParseSVG([]byte(assets.LockupDarkSVG))
-)
-
-func brandLockup(t *ui.Theme) *ui.SVG {
-	if t.Dark {
-		return brandDark
-	}
-	return brandLight
-}
 
 func (a *application) updateAppIcon() {
 	source, icon := mygo.ThemeLight, assets.AppIconLightPNG

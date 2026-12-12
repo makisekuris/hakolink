@@ -1,48 +1,36 @@
 package desktop
 
 import (
-	"slices"
-	"strings"
-
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
-	"hakolink/internal/history"
+	"hakolink/internal/desktop/components"
+	"hakolink/internal/desktop/receive"
+	"hakolink/internal/desktop/settings"
+	"hakolink/internal/desktop/sharing"
 	"hakolink/internal/share"
-	"hakolink/internal/transferfmt"
 )
 
-func (a *application) view(c *ui.Context) {
-	t := desktopTheme(c.Theme())
-	c.SetTheme(t)
-	a.finishPublication()
+// The header divider, toolbar action and card borders share these two edges.
+// The list needs extra room outside them to paint the card glow.
+const windowMargin = 32
 
-	var saved []history.Summary
-	if a.history != nil {
-		saved = a.history.Files()
-	}
-	var live []share.Share
-	if a.server != nil {
-		live = a.server.Snapshot()
-	}
-	files := filesByPath(saved, live)
-	if a.sources != nil {
-		a.sources.frame(c, files, a.tab == 0)
-	}
+func (a *application) view(c *ui.Context) {
+	c.SetTheme(components.Theme(c.Theme()))
+	shares, receiver := a.sharingView(), a.receiveView()
+	files := shares.Files(c, a.tab == 0)
 	var logo ui.Element
 	content := ui.Column(c).Fill().Gap(30).Children(func() {
 		logo = a.windowHeader(c)
-		ui.Column(c).Grow(1).Padding(0, 24, 18).Children(func() {
-			a.transferTabs(c, files)
+		ui.Column(c).Grow(1).Padding(0, windowMargin-components.ListInset, 18).Children(func() {
+			a.transferTabs(c, files, shares, receiver)
 		})
 	})
 	if intro := a.startupMark; intro != nil && !intro.done {
 		intro.overlay(c, content, logo)
 	}
-	a.fileDrawer(c, files)
-	a.removeFileDialog(c)
-	a.receiveRemoveDialog(c)
-	a.receiveFormDialog(c)
-	a.shareFormDialog(c)
+	shares.Dialogs(c, files)
+	receiver.Dialogs(c)
 	if a.links.open && a.server != nil {
 		if a.links.file.Path != "" {
 			a.checkDownloadDialog(c)
@@ -51,64 +39,67 @@ func (a *application) view(c *ui.Context) {
 			a.shareLinks(c, a.server.Links)
 		}
 	}
-	a.settingsPanel(c)
+	if a.settings.Open {
+		a.settingsPanel(c)
+	}
 	if a.toast != "" {
 		c.Toast(a.toast)
 		a.toast = ""
 	}
 	ui.Modal(c, &a.problem.open, func() {
-		ui.Text(c, a.problem.title).FontSize(17).Bold().Role(ui.RoleHeading)
-		width, height := c.Size()
-		ui.Scroll(c).Width(min(430, width-88)).MaxHeight(min(220, height/2)).Children(func() {
+		components.DialogTitle(c, a.problem.title)
+		_, height := c.Size()
+		components.DialogBody(c).MaxHeight(min(220, height/2)).Children(func() {
 			ui.Text(c, a.problem.detail).Selectable()
 		})
-		desktopButton(c, "好", buttonPrimary, false).AlignSelf(ui.End).MinWidth(68).OnClick(func() { a.problem.open = false })
-	}).Label(a.problem.title)
+		components.Button(c, "好", components.Primary, false).AlignSelf(ui.End).MinWidth(68).OnClick(func() { a.problem.open = false })
+	}).Width(470).Label(a.problem.title)
 }
 
-// A path has at most one live link. Requests accepted by an older revoked
-// link can still be draining when that path is shared again.
-func filesByPath(saved []history.Summary, live []share.Share) []share.Share {
-	rows := make([]share.Share, 0, len(saved)+len(live))
-	byPath := make(map[string]int, len(saved)+len(live))
-	for _, summary := range saved {
-		byPath[summary.File.Path] = len(rows)
-		rows = append(rows, share.Share{
-			File: summary.File, HasRequests: summary.HasRequests, UsedRequests: summary.UsedRequests,
-			Completed: summary.Completed, BytesSent: summary.BytesSent,
-		})
+// A native file picker or menu may finish after a service restart.
+func (a *application) currentServer() *share.Server { return a.server }
+
+func (a *application) sharingView() sharing.View {
+	return sharing.View{
+		Panel: &a.sharing, Server: a.currentServer, History: a.history, Window: a.window,
+		Report: a.report, CopyText: a.copyText,
+		ShowLinks: func(file share.Share) {
+			a.links = linkDialog{open: true, path: file.LinkPath, title: file.Name, file: file.File}
+		},
 	}
-	for _, link := range live {
-		i, exists := byPath[link.Path]
-		if !exists {
-			i = len(rows)
-			byPath[link.Path] = i
-			rows = append(rows, share.Share{})
-		}
-		row := &rows[i]
-		if !link.Revoked || (!hasShareLink(*row) && (row.Path == "" || link.File == row.File || link.SharedAt.After(row.SharedAt))) {
-			row.File, row.Source = link.File, link.Source
-			row.UsedRequests = link.UsedRequests
-			row.ID, row.LinkPath, row.Revoked = link.ID, link.LinkPath, link.Revoked
-		}
-		row.Active = append(row.Active, link.Active...)
-		row.HasRequests = row.HasRequests || link.HasRequests
-		// Saved totals already include every terminated request, including
-		// requests completed under a currently published link.
-		if i >= len(saved) {
-			row.Completed += link.Completed
-			row.BytesSent += link.BytesSent
-		}
-	}
-	slices.SortFunc(rows, func(a, b share.Share) int {
-		if cmp := strings.Compare(a.Name, b.Name); cmp != 0 {
-			return cmp
-		}
-		return strings.Compare(a.Path, b.Path)
-	})
-	return rows
 }
 
-func byteSize(n uint64) string {
-	return transferfmt.Bytes(float64(n))
+func (a *application) receiveView() receive.View {
+	return receive.View{
+		Panel: &a.receive, Server: a.currentServer,
+		Directory: a.settings.Directory, Downloads: a.settings.Downloads, Choosing: a.settings.Choosing,
+		OnStart: a.onReceiveStart(),
+		ShowLinks: func(path, title string) {
+			a.links = linkDialog{open: true, path: path, title: title}
+		},
+		CloseLinks: func(path string) {
+			if a.links.path == path {
+				a.links = linkDialog{}
+			}
+		},
+		Toast: func(message string) { a.toast = message },
+	}
+}
+
+func (a *application) settingsPanel(c *ui.Context) {
+	v := settings.View{
+		Panel: &a.settings, Server: a.server,
+		NetworkIssue: a.networkIssue, StartErr: a.startErr, NotificationIssue: a.notifications.issue,
+		Start: a.start, Stop: a.closeServer, Report: a.report, Version: a.settingsRelease,
+		ApplyAppearance: func(source mygo.ThemeSource) {
+			if a.window != nil {
+				mygo.Theme.SetSource(source)
+				a.updateAppIcon()
+			}
+		},
+	}
+	if a.history != nil {
+		v.HistoryErr = a.history.Err()
+	}
+	v.Dialog(c)
 }

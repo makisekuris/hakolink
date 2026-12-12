@@ -2,11 +2,13 @@ package desktop
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
 	"hakolink/internal/buildinfo"
+	"hakolink/internal/desktop/components"
 )
 
 type releaseStatus struct {
@@ -39,12 +41,12 @@ func (a *application) releaseBadge(c *ui.Context, compact bool) {
 	const action = "可更新"
 	label := action + " " + update.Version
 	text, tooltip := label, "查看 "+update.Version+" 的发布页"
-	variant := buttonWarning
+	variant := components.Warning
 	if compact {
 		text, tooltip = action, label
-		variant = buttonOutline
+		variant = components.Outline
 	}
-	desktopButtonBase(c, variant, false).Gap(5).Padding(4, 8).MinHeight(28).
+	components.ButtonBase(c, variant, false).Gap(5).Padding(4, 8).MinHeight(28).
 		Label(label).Tooltip(tooltip).Children(func() {
 		shield := ui.Icon(c, updateShield).Size(15, 15).AccessHidden(true)
 		if compact {
@@ -57,5 +59,27 @@ func (a *application) releaseBadge(c *ui.Context, compact bool) {
 				a.report("无法打开发布页", err.Error())
 			}
 		})
+	})
+}
+
+func (a *application) settingsRelease(c *ui.Context) {
+	t := c.Theme()
+	const fontSize = 12
+	const versionColumns = 15
+	version := "v" + buildinfo.Version()
+	versionWidth, _ := c.MeasureText(0, ui.Span{Text: strings.Repeat("0", versionColumns), Font: "monospace", Size: fontSize})
+	ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+		ui.Text(c, version).Font("monospace").FontSize(fontSize).Width(versionWidth).Shrink(0).
+			SingleLine().TruncateMiddle().TextColor(t.TextMuted).Tooltip(version)
+		switch {
+		case a.release.checking:
+			ui.Text(c, "正在检查版本…").Role(ui.RoleStatus).FontSize(fontSize).TextColor(t.TextMuted)
+		case a.release.err != nil:
+			ui.Text(c, "无法检查版本").Role(ui.RoleStatus).FontSize(fontSize).TextColor(t.TextMuted).Tooltip(a.release.err.Error())
+		case a.release.update.Version == "":
+			ui.Text(c, "当前为最新版本").Role(ui.RoleStatus).FontSize(fontSize).TextColor(t.TextMuted)
+		default:
+			a.releaseBadge(c, false)
+		}
 	})
 }

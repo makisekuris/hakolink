@@ -1,4 +1,6 @@
-// Package desktop runs the native window for the LAN file server.
+// Package desktop owns the native window, service lifetime and cross-panel dialogs.
+// Each feature keeps a Panel across frames and receives current values and
+// actions through its View. The components package holds shared layout rules.
 package desktop
 
 import (
@@ -8,8 +10,10 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
 
+	"hakolink/internal/desktop/receive"
+	"hakolink/internal/desktop/settings"
+	"hakolink/internal/desktop/sharing"
 	"hakolink/internal/history"
 	"hakolink/internal/lan"
 	"hakolink/internal/share"
@@ -26,35 +30,25 @@ const (
 // The UI thread owns these fields. Workers keep only the server and window
 // from their own session and deliver results with Window.Update.
 type application struct {
-	addresses      func() ([]lan.Address, error)
-	networkIssue   error
-	startErr       error
-	preferredPort  uint16
-	settingsOpen   bool
-	form           settingsForm
-	release        releaseStatus
-	startupMark    *startupMark
-	appearance     mygo.ThemeSource
-	appearanceErr  error
-	appIconSource  mygo.ThemeSource
-	window         *mygo.Window
-	server         *share.Server
-	history        *history.Store
-	sources        *archiveSources
-	serving        context.Context
-	cancel         context.CancelFunc
-	picking        bool
-	tab            int
-	list           ui.ListState
-	drawer         drawerState
-	links          linkDialog
-	removal        removeDialog
-	shareForm      shareForm
-	publication    <-chan error
-	receiveRemoval receiveRemoveDialog
-	receive        receiveControls
-	toast          string
-	problem        struct {
+	addresses              func() ([]lan.Address, error)
+	networkIssue, startErr error
+	window                 *mygo.Window
+	server                 *share.Server
+	history                *history.Store
+	serving                context.Context
+	cancel                 context.CancelFunc
+
+	tab           int
+	sharing       sharing.Panel
+	receive       receive.Panel
+	settings      settings.Panel
+	notifications notifications
+	release       releaseStatus
+	startupMark   *startupMark
+	appIconSource mygo.ThemeSource
+	links         linkDialog
+	toast         string
+	problem       struct {
 		open          bool
 		title, detail string
 	}
@@ -63,12 +57,10 @@ type application struct {
 func (a *application) windowReady(invalidate func()) {
 	if a.window != nil {
 		a.checkRelease()
-		a.sources = &archiveSources{update: a.window.Update, visible: true, next: time.Now().Add(archiveCheckInterval)}
-		a.sources.merge(filesByPath(a.history.Files(), nil))
-		a.sources.refresh()
-		a.window.OnFocus(a.sources.refresh)
+		a.sharing.WatchSources(a.window.Update, a.history.Files())
+		a.window.OnFocus(a.sharing.RefreshSources)
 	}
-	a.loadPreferences()
+	a.settings.LoadPreferences()
 	a.start(invalidate)
 	invalidate()
 }
@@ -84,7 +76,7 @@ func (a *application) start(invalidate func()) {
 		return
 	}
 	addresses, discoverErr := a.addresses()
-	server, err := share.Start(addresses, a.preferredPort, a.history)
+	server, err := share.Start(addresses, a.settings.Port, a.history)
 	if err != nil {
 		a.startErr = errors.Join(err, discoverErr)
 		return
@@ -94,7 +86,7 @@ func (a *application) start(invalidate func()) {
 	a.networkIssue = errors.Join(discoverErr, errors.Join(server.BindFailures()...))
 	a.serving, a.cancel = context.WithCancel(context.Background())
 	go watchTransfers(server, a.history, a.serving.Done(), invalidate)
-	go watchSharedSources(server, a.serving.Done())
+	go sharing.WatchSharedSources(server, a.serving.Done())
 }
 
 // Invalidate schedules a main-thread frame. The view reads a fresh snapshot
@@ -128,14 +120,9 @@ func (a *application) closeServer() error {
 	}
 	a.cancel()
 	err := a.server.Close()
-	a.receive.previous = a.receive.rows(a.server.ReceiveSnapshot())
-	a.receive.currentNumbers = nil
-	a.receive.form = receiveForm{}
-	a.shareForm = shareForm{}
-	a.publication = nil
+	a.receive.ServerStopped(a.server.ReceiveSnapshot())
+	a.sharing.ServerStopped()
 	a.server, a.serving, a.cancel = nil, nil, nil
-	a.networkIssue, a.links = nil, linkDialog{}
-	a.picking, a.toast = false, ""
-	a.list = ui.ListState{}
+	a.networkIssue, a.links, a.toast = nil, linkDialog{}, ""
 	return err
 }

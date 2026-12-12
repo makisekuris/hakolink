@@ -1,10 +1,12 @@
 package desktop
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
 
+	"hakolink/internal/desktop/settings"
 	"hakolink/internal/history"
 	"hakolink/internal/lan"
 	"hakolink/internal/share"
@@ -17,7 +19,7 @@ func TestReceiveSessionReusesKeyAfterRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := &application{
-		tab: 1, history: store, receive: receiveControls{directory: t.TempDir()},
+		tab: 1, history: store, settings: settings.Panel{Directory: t.TempDir()},
 		addresses: func() ([]lan.Address, error) { return nil, nil },
 	}
 	stop := func() {
@@ -46,7 +48,7 @@ func TestReceiveSessionReusesKeyAfterRestart(t *testing.T) {
 		v.Type(key)
 		click("确认开启")
 		links := a.server.Links(path)
-		if len(links) != 1 || !v.HasText(links[0].URL) || !v.HasText(receiveSessionName(number)+" 的链接") {
+		if len(links) != 1 || !v.HasText(links[0].URL) || !v.HasText(fmt.Sprintf("接收会话 %d 的链接", number)) {
 			t.Fatalf("session %d did not publish its chosen path: %v", number, v.Texts())
 		}
 		click("关闭分享窗口")
@@ -54,7 +56,6 @@ func TestReceiveSessionReusesKeyAfterRestart(t *testing.T) {
 
 	startSession(1)
 	click("从列表删除 接收会话 1")
-	oldRemoval := a.receiveRemoval
 	click("取消")
 	stop()
 	startSession(2)
@@ -64,13 +65,17 @@ func TestReceiveSessionReusesKeyAfterRestart(t *testing.T) {
 		t.Fatalf("same path belongs to two distinct rows: archived %+v, current %+v", archived, current)
 	}
 
-	// A confirmation for the first server must still target its archived row.
+	click("从列表删除 接收会话 1")
+	if !v.HasText("此会话已归档") {
+		t.Fatalf("archived session was mistaken for a live one: %v", v.Texts())
+	}
+	click("确认删除")
+	if v.HasText("接收会话 1") {
+		t.Fatalf("archived session remained visible: %v", v.Texts())
+	}
 	click("分享 / 复制 接收会话 2 的链接")
-	a.receiveRemoval = oldRemoval
-	a.confirmReceiveRemoval()
-	v.Frame()
 	sessions := a.server.ReceiveSnapshot()
-	if len(a.receive.previous) != 0 || len(sessions) != 1 || sessions[0].LinkPath != path ||
+	if len(sessions) != 1 || sessions[0].LinkPath != path ||
 		sessions[0].Status != share.ReceiveOpen || !a.links.open || !v.HasText("接收会话 2 的链接") {
 		t.Fatalf("deleting the archive changed the current session or its link dialog: %+v, %v", sessions, v.Texts())
 	}
@@ -80,8 +85,7 @@ func TestReceiveSessionReusesKeyAfterRestart(t *testing.T) {
 	startSession(3)
 	click("从列表删除 接收会话 3")
 	click("确认删除")
-	if len(a.server.ReceiveSnapshot()) != 0 || len(a.receive.previous) != 1 ||
-		a.receive.previous[0].LinkPath != path || !v.HasText("接收会话 2") || v.HasText("接收会话 3") {
-		t.Fatalf("deleting the current session changed the archived row: %+v, %v", a.receive.previous, v.Texts())
+	if list, ok := v.AccessByRole(ui.RoleList, "接收会话"); !ok || list.SetSize != 1 || len(a.server.ReceiveSnapshot()) != 0 || !v.HasText("接收会话 2") || v.HasText("接收会话 3") {
+		t.Fatalf("deleting the current session changed the archived row: %+v, %v", list, v.Texts())
 	}
 }

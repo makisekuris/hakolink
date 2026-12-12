@@ -6,6 +6,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"hakolink/internal/buildinfo"
+	"hakolink/internal/desktop/components"
 )
 
 var settingsGear = ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" fill="none"
@@ -17,10 +18,20 @@ var settingsGear = ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" fill="none"
 	<circle cx="12" cy="12" r="3.2"/>
 </svg>`))
 
-const (
-	headerLogoPaddingX = 6
-	headerLogoPaddingY = 1
-)
+// The first path of the lockup starts three SVG units inside its viewport.
+// Put that transparent space in the margin so the painted carton lines up
+// with the divider. The heading box still starts at the content edge.
+func headerBrand(c *ui.Context) ui.Element {
+	const width = 132
+	artwork := components.BrandLockup(c.Theme())
+	w, h := artwork.Size()
+	scale := width / w
+	var logo ui.Element
+	ui.Box(c).Role(ui.RoleHeading).Label(appName).Children(func() {
+		logo = ui.Image(c, artwork).Size(width, h*scale).MarginStart(-3 * scale).AccessHidden(true)
+	})
+	return logo
+}
 
 func (a *application) windowHeader(c *ui.Context) ui.Element {
 	t := c.Theme()
@@ -42,10 +53,9 @@ func (a *application) windowHeader(c *ui.Context) ui.Element {
 	// the header's margins the same in a window and in full screen.
 	top := max(18, c.TitleBar().Bottom+4)
 	var logo ui.Element
-	ui.Column(c).Shrink(0).Padding(top, 32, 0).Gap(18).DragWindow().Children(func() {
+	ui.Column(c).Shrink(0).Padding(top, windowMargin, 0).Gap(18).DragWindow().Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
-			logo = ui.Image(c, brandLockup(t)).Width(144).Padding(headerLogoPaddingY, headerLogoPaddingX).
-				Role(ui.RoleHeading).Label(appName)
+			logo = headerBrand(c)
 			ui.Text(c, "v"+buildinfo.Version()).SingleLine().FontSize(13).TextColor(t.TextMuted)
 			if a.release.update.Version != "" {
 				a.releaseBadge(c, true)
@@ -55,11 +65,11 @@ func (a *application) windowHeader(c *ui.Context) ui.Element {
 				if networkNote != "" {
 					ui.Text(c, networkNote).SingleLine().FontSize(13).TextColor(t.TextMuted)
 				}
-				if a.startErr != nil && desktopButton(c, "重试", buttonOutline, false).Clicked() {
+				if a.startErr != nil && components.Button(c, "重试", components.Outline, false).Clicked() {
 					a.start(c.Services().Invalidate)
 				}
-				desktopButtonBase(c.Key("settings-button"), buttonOutline, a.receive.choosing).Size(36, 36).Radius(18).
-					Label("设置").Tooltip("设置").OnClick(a.openSettings).
+				components.ButtonBase(c.Key("settings-button"), components.Outline, a.settings.Choosing).Size(36, 36).Radius(18).
+					Label("设置").Tooltip("设置").OnClick(a.settings.Show).
 					Children(func() { ui.Icon(c, settingsGear).Size(20, 20) })
 			})
 		})

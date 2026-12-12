@@ -1,0 +1,131 @@
+package sharing
+
+import (
+	"github.com/egoist/mygo/ui"
+
+	"hakolink/internal/desktop/components"
+	"hakolink/internal/share"
+	"hakolink/internal/transferfmt"
+)
+
+// List renders the shared-file queue. blockDrops is owned by the parent view:
+// external modals such as Settings and link dialogs prevent file drops, while
+// this panel also blocks drops behind its own drawer, removal dialog, or form.
+func (v View) List(c *ui.Context, files []share.Share, blockDrops bool) {
+	p := v.Panel
+	running := v.Server() != nil
+	zone := ui.Column(c).Grow(1)
+	if running && !blockDrops && !p.busy() && !p.drawer.open && !p.removal.open {
+		if paths := zone.DroppedFiles(); len(paths) > 0 {
+			v.sharePaths(paths)
+		}
+		if zone.FileDragOver() {
+			zone.Radius(10).Background(c.Theme().SurfaceHover)
+		}
+	}
+	zone.Children(func() {
+		hint := "启动服务后可添加文件"
+		if running {
+			hint = "将文件拖到这里"
+		}
+		p.list.Key = func(i int) any { return files[i].Path }
+		components.TransferList(c, &p.list, len(files), components.TransferListOptions{
+			Label: "共享文件列表", ToolbarLabel: "共享文件操作", EmptyHint: hint,
+			AddLabel: "添加共享", AddTooltip: "也可以将文件拖到共享列表",
+			AddDisabled: !running || p.busy(), OnAdd: v.chooseFiles,
+		}, func(i int) {
+			v.file(c, files[i])
+		})
+	})
+}
+
+type fileLinkControl struct {
+	open, available, disabled bool
+	status, hint              string
+}
+
+func (v View) file(c *ui.Context, file share.Share) {
+	p := v.Panel
+	link := p.fileLinkControl(file, v.Server() != nil)
+	components.TransferCard(c, link.available || len(file.Active) > 0, func() {
+		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+			if reason := SourceReason(file.Source); reason != "" {
+				v.sourceProblemButton(c, file, reason)
+			}
+			title := ui.ButtonBase(c.Key("details")).Grow(1).Basis(0).MinWidth(0).
+				Justify(ui.Start).Radius(c.Theme().Radius).Role(ui.RoleButton).
+				Label("查看 " + file.Name + " 的详情").Tooltip(file.Path).Cursor(ui.CursorPointer)
+			title.Children(func() {
+				name := components.TransferTitle(c, file.Name).TruncateMiddle().Shrink(1)
+				if title.Hovered() {
+					name.Underline()
+				}
+			}).OnClick(func() { p.drawer = drawerState{path: file.Path, open: true} })
+		})
+		components.SummaryRow(c).Children(func() {
+			components.SummaryStatus(c, transferfmt.ByteSize(uint64(file.Size)), "", link.status, link.available)
+			fileRequestStatus(c, file)
+			fileRestrictionTags(c, file)
+		})
+	}, func() {
+		components.ShareButton(c.Key("share-links"), file.Name, link.available, func() {
+			v.ShowLinks(file)
+		})
+		switchElement := components.LinkSwitch(c.Key("share-toggle"), &link.open, link.available, link.disabled,
+			"共享 "+file.Name, link.hint)
+		switchElement.OnChange(func() {
+			server := v.Server()
+			if server == nil {
+				return
+			}
+			if !link.open {
+				server.Revoke(file.ID)
+				return
+			}
+			v.publishShare(c.Services().Invalidate, func() (share.Share, error) {
+				return server.ShareSaved(file.File)
+			})
+		})
+		components.RemoveButton(c.Key("remove"), file.Name, p.busy()).Description(file.Path).
+			OnClick(func() {
+				p.removal = removeDialog{open: true, name: file.Name, path: file.Path}
+			})
+	}, nil)
+}
+
+func (p *Panel) fileLinkControl(file share.Share, running bool) fileLinkControl {
+	open := hasShareLink(file)
+	sharing := Published(file)
+	ready := file.Source.Kind == share.SourceOK || (p.sources == nil && file.Source.Kind == share.SourceUnchecked)
+	label, hint := "未共享", "开启共享并生成下载链接"
+	if sharing {
+		label, hint = "共享中", "关闭共享，已开始的下载可以继续"
+	} else if open {
+		label, hint = "已暂停", "暂时无法下载，点击可关闭共享"
+	} else if reason := SourceReason(file.Source); reason != "" {
+		hint = reason
+	} else if !ready {
+		label, hint = "检查中", "正在检查源文件"
+	} else if !running {
+		hint = "启动服务后可开启共享"
+	}
+	return fileLinkControl{
+		open: open, available: sharing, disabled: !running || (!open && (!ready || p.busy())),
+		status: label, hint: hint,
+	}
+}
+
+func (v View) sourceProblemButton(c *ui.Context, file share.Share, reason string) {
+	t := c.Theme()
+	const size = components.TransferTitleHeight
+	button := components.ButtonBase(c.Key("source-issue"), components.Outline, false).Size(size, size).MinHeight(size).Shrink(0).Center().Radius(size / 2).
+		Label("查看 " + file.Name + " 的源文件问题").Description(reason).Tooltip(reason)
+	if button.Hovered() {
+		button.Background(t.SurfacePressed)
+	}
+	button.Children(func() { ui.Icon(c, sourceProblemMark).Size(20, 20).TextColor(t.Danger).AccessHidden(true) })
+	button.OnClick(func() {
+		title, detail := SourceProblem(file.File, reason)
+		v.Report(title, detail)
+	})
+}

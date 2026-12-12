@@ -9,6 +9,8 @@ import (
 	_ "github.com/egoist/mygo/locales/zh-Hans"
 	"github.com/egoist/mygo/ui"
 
+	"hakolink/internal/desktop/components"
+	"hakolink/internal/desktop/settings"
 	"hakolink/internal/history"
 	"hakolink/internal/lan"
 )
@@ -45,9 +47,10 @@ func Run(addresses func() ([]lan.Address, error)) error {
 			mygo.App.Quit()
 			return
 		}
-		a.initReceiving()
-		a.appearance = loadAppearance()
-		mygo.Theme.SetSource(a.appearance)
+		a.initReceiveDirectory()
+		a.initNotifications()
+		a.settings.Appearance = settings.LoadAppearance()
+		mygo.Theme.SetSource(a.settings.Appearance)
 		a.window = mygo.NewWindow(mygo.WindowOptions{
 			Title:           appName,
 			TitleBarStyle:   mygo.TitleBarHidden,
@@ -55,7 +58,7 @@ func Run(addresses func() ([]lan.Address, error)) error {
 			Height:          defaultWindowHeight,
 			MinWidth:        minWindowWidth,
 			MinHeight:       minWindowHeight,
-			BackgroundColor: "light-dark(" + lightBackground + ", " + darkBackground + ")",
+			BackgroundColor: "light-dark(" + components.LightBackground + ", " + components.DarkBackground + ")",
 			Content:         ui.View(a.view),
 		})
 		a.updateAppIcon()

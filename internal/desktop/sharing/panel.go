@@ -1,0 +1,54 @@
+// Package sharing manages the shared file list, publication and download history.
+package sharing
+
+import (
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+
+	"hakolink/internal/history"
+	"hakolink/internal/share"
+)
+
+// Panel holds the sharing tab state across frames. Its zero value is ready for use.
+type Panel struct {
+	picking     bool
+	publication <-chan error
+	form        shareForm
+	sources     *archiveSources
+	list        ui.ListState
+	drawer      drawerState
+	removal     removeDialog
+}
+
+// View binds the panel to the current frame. Async callbacks use Server
+// to check whether their service session is still current.
+type View struct {
+	*Panel
+	Server    func() *share.Server
+	History   *history.Store
+	Window    *mygo.Window
+	Report    func(title, detail string)
+	CopyText  func(*ui.Context, string, string)
+	ShowLinks func(share.Share)
+}
+
+func (p *Panel) busy() bool {
+	return p.picking || p.form.open || p.publication != nil
+}
+
+// Dialogs draws the sharing overlays after the main window content.
+func (v View) Dialogs(c *ui.Context, files []share.Share) {
+	v.fileDrawer(c, files)
+	v.removeFileDialog(c)
+	v.shareFormDialog(c)
+}
+
+// ServerStopped invalidates work owned by the previous service session.
+// Publication workers may still finish, but their buffered result is dropped
+// and cannot mutate the next server's form or picker state.
+func (p *Panel) ServerStopped() {
+	p.publication = nil
+	p.form = shareForm{}
+	p.picking = false
+	p.list = ui.ListState{}
+}

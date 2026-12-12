@@ -12,9 +12,13 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"hakolink/internal/buildinfo"
+	"hakolink/internal/desktop/components"
+	"hakolink/internal/desktop/settings"
+	"hakolink/internal/desktop/uitest"
 	"hakolink/internal/history"
 	"hakolink/internal/lan"
 	"hakolink/internal/share"
+	"hakolink/internal/transferfmt"
 )
 
 func TestBrandHeadingAtMinimumSize(t *testing.T) {
@@ -22,19 +26,22 @@ func TestBrandHeadingAtMinimumSize(t *testing.T) {
 	view := ui.NewTester(a.view, 550, 420)
 	for _, dark := range []bool{false, true} {
 		view.SetDark(dark)
-		theme := desktopTheme(ui.LightTheme())
+		theme := components.Theme(ui.LightTheme())
 		wordmark := ui.Hex("#525252")
 		if dark {
-			theme = desktopTheme(ui.DarkTheme())
+			theme = components.Theme(ui.DarkTheme())
 			wordmark = ui.Hex("#E5E5E5")
 		}
 		heading, ok := view.AccessByRole(ui.RoleHeading, appName)
-		if !ok || !containsInk(view, heading.Bounds, ui.Hex("#9F6844")) ||
-			!containsInk(view, heading.Bounds, wordmark) || !containsInk(view, heading.Bounds, theme.Background) {
+		// Check the painted edge, including the SVG's transparent margin.
+		left := heading.Bounds
+		left.W = 2
+		if !ok || !uitest.ContainsInk(view, left, ui.Hex("#9F6844")) ||
+			!uitest.ContainsInk(view, heading.Bounds, wordmark) || !uitest.ContainsInk(view, heading.Bounds, theme.Background) {
 			t.Fatalf("dark=%v: missing theme-matched brand artwork in heading %+v", dark, heading)
 		}
 		failed, ok := view.AccessByRole(ui.RoleStatus, "启动失败")
-		if !ok || !containsInk(view, failed.Bounds, theme.TextMuted) {
+		if !ok || !uitest.ContainsInk(view, failed.Bounds, theme.TextMuted) {
 			t.Fatalf("dark=%v: failed listener text missing: %+v", dark, failed)
 		}
 		right := heading.Bounds.X + heading.Bounds.W
@@ -48,8 +55,8 @@ func TestBrandHeadingAtMinimumSize(t *testing.T) {
 		button, ok := view.AccessByRole(ui.RoleButton, "设置")
 		corner := ui.Rect{X: button.Bounds.X + 1, Y: button.Bounds.Y + 1, W: 1, H: 1}
 		if !ok || !button.Focusable || button.Bounds.W != button.Bounds.H ||
-			!containsInk(view, button.Bounds, theme.Text) || !containsInk(view, corner, theme.Background) ||
-			!containsInk(view, ui.Rect{X: 275, Y: 4, W: 1, H: 1}, theme.Background) {
+			!uitest.ContainsInk(view, button.Bounds, theme.Text) || !uitest.ContainsInk(view, corner, theme.Background) ||
+			!uitest.ContainsInk(view, ui.Rect{X: 275, Y: 4, W: 1, H: 1}, theme.Background) {
 			t.Fatalf("dark=%v: settings icon or header background missing: %+v", dark, button)
 		}
 	}
@@ -58,14 +65,14 @@ func TestBrandHeadingAtMinimumSize(t *testing.T) {
 func TestListenerHeaderLayoutAtMinimumSize(t *testing.T) {
 	a := &application{server: &share.Server{}, networkIssue: errors.New("interface unavailable")}
 	view := ui.NewTester(a.view, 550, 420)
-	for _, theme := range []*ui.Theme{desktopTheme(ui.LightTheme()), desktopTheme(ui.DarkTheme())} {
+	for _, theme := range []*ui.Theme{components.Theme(ui.LightTheme()), components.Theme(ui.DarkTheme())} {
 		view.SetDark(theme.Dark)
 		status, ok := view.AccessByRole(ui.RoleStatus, "Listen on: 0")
-		if !ok || !containsInk(view, status.Bounds, theme.Background) || !containsInk(view, status.Bounds, theme.TextMuted) {
+		if !ok || !uitest.ContainsInk(view, status.Bounds, theme.Background) || !uitest.ContainsInk(view, status.Bounds, theme.TextMuted) {
 			t.Fatalf("dark=%v: expected plain listener text: %+v", theme.Dark, status)
 		}
 		divider, ok := view.AccessByRole(ui.RoleSeparator, "")
-		if !ok || !containsInk(view, divider.Bounds, theme.Border) {
+		if !ok || !uitest.ContainsInk(view, divider.Bounds, theme.Border) {
 			t.Fatalf("dark=%v: missing header divider: %+v", theme.Dark, divider)
 		}
 	}
@@ -111,7 +118,7 @@ func TestListenerHeaderLayoutAtMinimumSize(t *testing.T) {
 		t.Fatal("the settings button did not take keyboard focus")
 	}
 	view.Key(0, ui.KeyEnter)
-	if !a.settingsOpen {
+	if !a.settings.Open {
 		t.Fatal("the settings button did not open the dialog with Enter")
 	}
 }
@@ -130,7 +137,7 @@ func TestMainWindowReleaseBadge(t *testing.T) {
 	}
 
 	a.release = releaseStatus{update: buildinfo.Update{Version: "v0.1.0-alpha.2", URL: releaseURL}}
-	for _, theme := range []*ui.Theme{desktopTheme(ui.LightTheme()), desktopTheme(ui.DarkTheme())} {
+	for _, theme := range []*ui.Theme{components.Theme(ui.LightTheme()), components.Theme(ui.DarkTheme())} {
 		view.SetDark(theme.Dark)
 		version, hasVersion := view.Find("v" + buildinfo.Version())
 		badge, hasBadge := view.AccessByRole(ui.RoleButton, label)
@@ -145,8 +152,8 @@ func TestMainWindowReleaseBadge(t *testing.T) {
 			math.Abs(float64(version.Y-listener.Bounds.Y)) > .5 {
 			t.Fatalf("dark=%v: header version %v, update %v, listener %v, settings %v", theme.Dark, version, badge.Bounds, listener.Bounds, settings.Bounds)
 		}
-		assertTransferButtonColors(t, view, badge.Bounds, buttonColors(theme, buttonOutline))
-		if !containsInk(view, badge.Bounds, theme.Warning) {
+		assertTransferButtonColors(t, view, badge.Bounds, components.ButtonColors(theme, components.Outline))
+		if !uitest.ContainsInk(view, badge.Bounds, theme.Warning) {
 			t.Fatalf("dark=%v: missing amber update shield", theme.Dark)
 		}
 	}
@@ -168,7 +175,7 @@ func TestMainWindowReleaseBadge(t *testing.T) {
 
 func TestSettingsAtMinimumSize(t *testing.T) {
 	dir := t.TempDir()
-	a := &application{preferredPort: share.DefaultPort, receive: receiveControls{directory: dir}}
+	a := &application{settings: settings.Panel{Port: share.DefaultPort, Directory: dir}}
 	view := ui.NewTester(a.view, 550, 420)
 	click := func(name string) {
 		t.Helper()
@@ -188,40 +195,44 @@ func TestSettingsAtMinimumSize(t *testing.T) {
 		t.Fatalf("settings logo is not accessible as a link: %+v", logo)
 	}
 	view.Move(logo.Bounds.X+logo.Bounds.W/2, logo.Bounds.Y+logo.Bounds.H/2)
-	if view.Cursor() != ui.CursorPointer || !containsInk(view, logo.Bounds, desktopTheme(ui.LightTheme()).SurfaceHover) {
+	if view.Cursor() != ui.CursorPointer || !uitest.ContainsInk(view, logo.Bounds, components.Theme(ui.LightTheme()).SurfaceHover) {
 		t.Fatal("settings logo did not show hover feedback")
 	}
 	click(logo.Name)
 	view.Key(0, ui.KeyEnter)
 	const repositoryURL = "https://github.com/makisekuris/hakolink"
-	if urls := view.OpenedURLs(); !slices.Equal(urls, []string{repositoryURL, repositoryURL}) || !a.settingsOpen {
-		t.Fatalf("mouse and keyboard activation opened %v, settings open %t", urls, a.settingsOpen)
+	if urls := view.OpenedURLs(); !slices.Equal(urls, []string{repositoryURL, repositoryURL}) || !a.settings.Open {
+		t.Fatalf("mouse and keyboard activation opened %v, settings open %t", urls, a.settings.Open)
 	}
 	click("首选 HTTP 端口")
 	view.Key(ui.Cmd, ui.KeyA)
 	view.Type("65536")
 	click("保存设置")
-	if !a.settingsOpen || a.preferredPort != share.DefaultPort || !view.HasText("首选端口必须是 1 到 65535 之间的整数。") {
+	if !a.settings.Open || a.settings.Port != share.DefaultPort || !view.HasText("首选端口必须是 1 到 65535 之间的整数。") {
 		t.Fatalf("invalid port accepted or not explained: %v", view.Texts())
 	}
 	click("取消")
 	click("设置")
-	if a.form.port != strconv.Itoa(int(share.DefaultPort)) || a.form.issue != "" {
-		t.Fatalf("settings did not discard invalid edit: %+v", a.form)
+	if field, ok := view.AccessByRole(ui.RoleTextField, "首选 HTTP 端口"); !ok || field.Value != strconv.Itoa(int(share.DefaultPort)) || view.HasText("首选端口必须") {
+		t.Fatalf("settings did not discard invalid edit: %v", view.Texts())
 	}
 	click("保存设置")
 	stopped, ok := view.AccessByRole(ui.RoleStatus, "网络服务未启动")
-	if a.settingsOpen || a.server != nil || !ok || !containsInk(view, stopped.Bounds, desktopTheme(ui.LightTheme()).TextMuted) {
+	if a.settings.Open || a.server != nil || !ok || !uitest.ContainsInk(view, stopped.Bounds, components.Theme(ui.LightTheme()).TextMuted) {
 		t.Fatalf("unchanged settings affected the service: %v", view.Texts())
 	}
 }
 
 func TestQueueAcceptsFileDrags(t *testing.T) {
 	var files []share.Share
-	a := &application{}
+	store, err := history.Open("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &application{history: store}
 	view := ui.NewTester(func(c *ui.Context) {
 		ui.Column(c).Fill().Padding(22, 24).Children(func() {
-			a.fileQueue(c, files)
+			a.sharingView().List(c, files, false)
 		})
 	}, 550, 420)
 	check := func(x, y float32, want bool) {
@@ -236,10 +247,14 @@ func TestQueueAcceptsFileDrags(t *testing.T) {
 	view.Frame()
 	check(275, 200, true)
 	check(8, 200, false)
-	a.picking = true
-	view.Frame()
+	if !view.DropFiles(275, 200, "/tmp/first.txt") {
+		t.Fatal("queue rejected a drop")
+	}
+	if add, ok := view.AccessByRole(ui.RoleButton, "添加共享"); !ok || !add.Disabled {
+		t.Fatalf("queue allowed a second picker during a selection: %+v", add)
+	}
 	check(275, 200, false)
-	a.picking = false
+	a.sharing.ServerStopped()
 	files = []share.Share{{File: history.File{Path: "/tmp/图纸.pdf", Name: "图纸.pdf"}}}
 	view.Frame()
 	name, ok := view.Find("图纸.pdf")
@@ -262,9 +277,9 @@ func TestRevokedFileKeepsActiveReaders(t *testing.T) {
 	network := lan.Address{Prefix: netip.MustParsePrefix("192.168.1.7/24"), Interface: "en0", Label: "Wi-Fi"}
 	link := share.Link{Network: network, URL: "http://192.168.1.7:8080/s/test"}
 	view := ui.NewTester(func(c *ui.Context) {
-		c.SetTheme(desktopTheme(c.Theme()))
+		c.SetTheme(components.Theme(c.Theme()))
 		ui.Column(c).Fill().Padding(22, 24).Children(func() {
-			ui.List(c, nil, 1, func(int) { a.file(c, file) }).Grow(1)
+			a.sharingView().List(c, []share.Share{file}, false)
 		})
 		if a.links.open {
 			a.shareLinks(c, func(path string) []share.Link {
@@ -298,26 +313,26 @@ func TestRevokedFileKeepsActiveReaders(t *testing.T) {
 	title, hasTitle := view.AccessByRole(ui.RoleButton, "查看 "+file.Name+" 的详情")
 	if !ok || !named || !canRemove || !hasTitle || name.W < 54 || action.Bounds.X < name.X+name.W ||
 		toggle.Bounds.X < action.Bounds.X+action.Bounds.W || remove.Bounds.X < toggle.Bounds.X+toggle.Bounds.W ||
-		action.Bounds.W != smallButtonHeight || action.Bounds.H != action.Bounds.W ||
+		action.Bounds.W != 32 || action.Bounds.H != action.Bounds.W ||
 		remove.Bounds.W != action.Bounds.W ||
 		remove.Bounds.H != action.Bounds.H || remove.Bounds.Y != action.Bounds.Y {
 		t.Fatalf("shared file actions have incorrect order or dimensions: %v, %v, %v, %v", name, toggle.Bounds, action.Bounds, remove.Bounds)
 	}
-	themes := []*ui.Theme{desktopTheme(ui.LightTheme()), desktopTheme(ui.DarkTheme())}
+	themes := []*ui.Theme{components.Theme(ui.LightTheme()), components.Theme(ui.DarkTheme())}
 	checkStatus := func(label string, ink ui.Color) {
 		t.Helper()
-		size, sized := view.Find(byteSize(uint64(file.Size)))
+		size, sized := view.Find(transferfmt.ByteSize(uint64(file.Size)))
 		state, found := view.AccessByRole(ui.RoleStatus, label)
 		if !sized || !found || size.X+size.W+8 != state.Bounds.X || size.Y != state.Bounds.Y ||
-			state.Bounds.X+state.Bounds.W > action.Bounds.X || !containsInk(view, state.Bounds, ink) {
+			state.Bounds.X+state.Bounds.W > action.Bounds.X || !uitest.ContainsInk(view, state.Bounds, ink) {
 			t.Fatalf("size %v and status %q at %v should share a baseline before the controls", size, label, state.Bounds)
 		}
 	}
 	for _, theme := range themes {
 		view.SetDark(theme.Dark)
-		checkStatus("共享中", buttonColors(theme, buttonSuccess).ink)
-		assertTransferButtonColors(t, view, action.Bounds, buttonColors(theme, buttonOutline))
-		assertTransferButtonColors(t, view, remove.Bounds, buttonColors(theme, buttonDestructive))
+		checkStatus("共享中", components.ButtonColors(theme, components.Success).Ink)
+		assertTransferButtonColors(t, view, action.Bounds, components.ButtonColors(theme, components.Outline))
+		assertTransferButtonColors(t, view, remove.Bounds, components.ButtonColors(theme, components.Destructive))
 	}
 	for _, button := range []ui.Rect{title.Bounds, toggle.Bounds, action.Bounds, remove.Bounds} {
 		view.Move(button.X+button.W/2, button.Y+button.H/2)
@@ -357,14 +372,14 @@ func TestRevokedFileKeepsActiveReaders(t *testing.T) {
 	}
 }
 
-func assertTransferButtonColors(t *testing.T, view *ui.Tester, bounds ui.Rect, colors buttonPalette) {
+func assertTransferButtonColors(t *testing.T, view *ui.Tester, bounds ui.Rect, colors components.Palette) {
 	t.Helper()
 	// Exclude the rounded corners and the surface behind the button.
 	content := ui.Rect{X: bounds.X + 5, Y: bounds.Y + 5, W: bounds.W - 10, H: bounds.H - 10}
-	if !containsInk(view, content, colors.fill) {
-		t.Fatalf("button at %v is missing fill %v", bounds, colors.fill)
+	if !uitest.ContainsInk(view, content, colors.Fill) {
+		t.Fatalf("button at %v is missing fill %v", bounds, colors.Fill)
 	}
-	if !containsInk(view, content, colors.ink) {
-		t.Fatalf("button at %v is missing text or icon color %v", bounds, colors.ink)
+	if !uitest.ContainsInk(view, content, colors.Ink) {
+		t.Fatalf("button at %v is missing text or icon color %v", bounds, colors.Ink)
 	}
 }

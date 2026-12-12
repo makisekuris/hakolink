@@ -5,6 +5,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"hakolink/internal/desktop/components"
+	"hakolink/internal/desktop/sharing"
 	"hakolink/internal/history"
 	"hakolink/internal/share"
 )
@@ -61,8 +63,8 @@ func (a *application) checkDownloadDialog(c *ui.Context) {
 		d.pending = nil
 		if !checked.valid || len(a.server.Links(d.path)) == 0 {
 			d.open = false
-			if reason := sourceReason(checked.source); reason != "" {
-				a.reportSourceProblem(d.file, reason)
+			if reason := sharing.SourceReason(checked.source); reason != "" {
+				a.report(sharing.SourceProblem(d.file, reason))
 			} else {
 				a.toast = "链接已失效"
 			}
@@ -85,14 +87,13 @@ func (a *application) shareLinks(c *ui.Context, resolve func(string) []share.Lin
 		return
 	}
 	t := c.Theme()
-	width, height := c.Size()
-	ui.Modal(c.Key("share-links"), &a.links.open, func() {
-		ui.Row(c).Gap(12).Children(func() {
-			ui.Text(c, a.links.title).Grow(1).FontSize(19).FontWeight(650).Role(ui.RoleHeading).
-				SingleLine().TruncateMiddle().Tooltip(a.links.title)
-			desktopButton(c, "关闭", buttonOutline, false).Label("关闭分享窗口").OnClick(func() { a.links.open = false })
+	ui.Modal(c.Key("share-links"), &d.open, func() {
+		ui.Row(c).AlignItems(ui.Center).Shrink(0).Gap(12).Children(func() {
+			components.DialogTitle(c, d.title).Grow(1).Shrink(1).MinWidth(0).
+				SingleLine().TruncateMiddle().Tooltip(d.title)
+			components.Button(c, "关闭", components.Outline, false).Label("关闭分享窗口").Shrink(0).OnClick(func() { d.open = false })
 		})
-		ui.Scroll(c.Key(a.links.path)).Width(min(580, width-92)).MaxHeight(height - 144).Gap(8).Children(func() {
+		components.DialogBody(c.Key(d.path)).Children(func() {
 			if d.pending != nil && (!d.verified || len(links) == 0) {
 				ui.Text(c, "正在检查源文件…").Role(ui.RoleStatus)
 				return
@@ -100,7 +101,7 @@ func (a *application) shareLinks(c *ui.Context, resolve func(string) []share.Lin
 			for _, link := range links {
 				network := link.Network.DisplayName()
 				subnet := link.Network.Prefix.Masked().String()
-				row := desktopButtonBase(c.Key(link.URL), buttonOutline, d.pending != nil).
+				row := components.ButtonBase(c.Key(link.URL), components.Outline, d.pending != nil).
 					FillWidth().Column().AlignItems(ui.Stretch).Gap(5).Padding(9, 12).
 					Label("复制 " + link.Network.Prefix.Addr().String() + " 的链接").
 					Description(network + "，" + subnet + "，" + link.URL).Tooltip("复制链接\n" + link.URL)
@@ -124,5 +125,5 @@ func (a *application) shareLinks(c *ui.Context, resolve func(string) []share.Lin
 				}
 			}
 		})
-	}).Label(a.links.title)
+	}).Width(620).Label(d.title)
 }

@@ -59,7 +59,7 @@ func TestRemoveArchivedShareConfirmation(t *testing.T) {
 	for _, key := range []ui.Key{ui.KeyEscape, ui.KeyEnter} {
 		open()
 		v.Key(0, key)
-		if a.removal.open || len(store.Files()) != 2 || len(store.Downloads(file.Path)) != 1 {
+		if v.HasText("从列表删除文件？") || len(store.Files()) != 2 || len(store.Downloads(file.Path)) != 1 {
 			t.Fatalf("cancellation with %v changed archived files or downloads", key)
 		}
 	}
@@ -71,7 +71,7 @@ func TestRemoveArchivedShareConfirmation(t *testing.T) {
 	v.Key(0, ui.KeyEnter)
 	rows := store.Files()
 	remaining, ok := v.AccessByRole(ui.RoleButton, "从列表删除 "+name)
-	if a.removal.open || len(rows) != 1 || rows[0].File.Path != other.Path ||
+	if v.HasText("从列表删除文件？") || len(rows) != 1 || rows[0].File.Path != other.Path ||
 		len(store.Downloads(file.Path)) != 0 || len(store.Downloads(other.Path)) != 1 || !ok || !strings.HasSuffix(remaining.Description, "\n"+other.Path) {
 		t.Fatalf("removing one archived path affected the wrong row: %v, %+v", rows, remaining)
 	}
@@ -138,14 +138,14 @@ func TestRemoveSharedFileRetriesFailedSave(t *testing.T) {
 	click("确认删除")
 	alert, ok := v.AccessByRole(ui.RoleAlert, "")
 	if !ok || alert.Offscreen || !strings.Contains(alert.Name, "删除失败") || len(server.Links(file.LinkPath)) != 1 ||
-		len(store.Files()) != 1 || !a.removal.open {
+		len(store.Files()) != 1 || !v.HasText("从列表删除文件？") {
 		t.Fatalf("failed removal lost the file, link or retry action: %+v", alert)
 	}
 	if err := os.Remove(historyPath); err != nil {
 		t.Fatal(err)
 	}
 	click("确认删除")
-	if a.removal.open || len(server.Links(file.LinkPath)) != 0 || len(store.Files()) != 0 || !v.HasText("将文件拖到这里") {
+	if v.HasText("从列表删除文件？") || len(server.Links(file.LinkPath)) != 0 || len(store.Files()) != 0 || !v.HasText("将文件拖到这里") {
 		t.Fatalf("retry did not remove the shared row and link: %v", v.Texts())
 	}
 	if data, err := os.ReadFile(path); err != nil || string(data) != "original" {
@@ -159,7 +159,7 @@ func TestRemoveSharedFileRetriesFailedSave(t *testing.T) {
 	click("共享 " + name)
 	click(remove)
 	click("确认删除")
-	if a.removal.open || len(store.Files()) != 0 || !v.HasText("将文件拖到这里") {
+	if v.HasText("从列表删除文件？") || len(store.Files()) != 0 || !v.HasText("将文件拖到这里") {
 		t.Fatalf("revoked row remained in the list: %v", v.Texts())
 	}
 }

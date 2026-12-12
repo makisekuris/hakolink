@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"hakolink/assets"
+	"hakolink/internal/desktop/components"
 )
 
 const (
@@ -69,9 +70,9 @@ func (m *startupMark) overlay(c *ui.Context, content, logo ui.Element) {
 	}
 	// The first square of the fitted logo contains the carton. Read its
 	// current layout on paint so the destination follows title bar and size changes.
-	width, height := brandLockup(c.Theme()).Size()
+	width, height := components.BrandLockup(c.Theme()).Size()
 	logo.DrawOver(func(_ *ui.Painter, r ui.Rect) {
-		scale := min((r.W-2*headerLogoPaddingX)/width, (r.H-2*headerLogoPaddingY)/height)
+		scale := min(r.W/width, r.H/height)
 		side := height * scale
 		m.dock = ui.Rect{X: r.X + (r.W-width*scale)/2, Y: r.Y + (r.H-side)/2, W: side, H: side}
 	})

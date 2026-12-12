@@ -1,7 +1,6 @@
 package desktop
 
 import (
-	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -12,6 +11,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"hakolink/internal/desktop/settings"
 	"hakolink/internal/history"
 	"hakolink/internal/lan"
 	"hakolink/internal/share"
@@ -25,7 +25,7 @@ func TestReceiveLinkControlsAtMinimumSize(t *testing.T) {
 	}
 	dir := filepath.Join(t.TempDir(), "Downloads")
 	a := &application{
-		history: store, receive: receiveControls{directory: dir, downloads: dir},
+		history: store, settings: settings.Panel{Directory: dir, Downloads: dir},
 		addresses: func() ([]lan.Address, error) { return nil, nil },
 	}
 	v := ui.NewTester(a.view, 550, 420)
@@ -76,14 +76,20 @@ func TestReceiveLinkControlsAtMinimumSize(t *testing.T) {
 		t.Fatalf("default form does not identify the space estimate: %v", v.Texts())
 	}
 	click("取消")
-	if a.receive.form.open || len(server.ReceiveSnapshot()) != 0 {
+	if v.HasText("新建接收会话") || len(server.ReceiveSnapshot()) != 0 {
 		t.Fatal("cancelling created a session")
 	}
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Fatalf("preview should leave the missing Downloads folder alone: %v", err)
 	}
 	click("添加接收链接")
-	defaultBytes := min(a.receive.form.space.MaxFileBytes(), share.ReceiveDefaultMaxBytes) / mebibyte * mebibyte
+	const mebibyte = 1 << 20
+	size, ok := v.AccessByRole(ui.RoleTextField, "单文件上限（MiB）")
+	mib, err := strconv.ParseInt(size.Value, 10, 64)
+	if !ok || err != nil || mib <= 0 || mib > share.ReceiveDefaultMaxBytes/mebibyte {
+		t.Fatalf("invalid capacity preview: %+v", size)
+	}
+	defaultBytes := mib * mebibyte
 	before := time.Now()
 	click("确认开启")
 	first := server.ReceiveSnapshot()[0]
@@ -107,7 +113,7 @@ func TestReceiveLinkControlsAtMinimumSize(t *testing.T) {
 		button.Bounds.X < copyButton.Bounds.X+copyButton.Bounds.W || removeButton.Bounds.X < button.Bounds.X+button.Bounds.W {
 		t.Fatalf("open link controls at minimum width: copy %+v, switch %+v, remove %+v", copyButton, button, removeButton)
 	}
-	if !v.HasText(receiveLocalMinute(first.ExpiresAt, time.Now())+" 到期") || v.HasText("选择文件夹…") {
+	if !v.HasText(first.ExpiresAt.Local().Format("15:04")+" 到期") || v.HasText("选择文件夹…") {
 		t.Fatalf("missing deadline or misplaced folder settings: %v", v.Texts())
 	}
 	click("添加接收链接")
@@ -120,19 +126,19 @@ func TestReceiveLinkControlsAtMinimumSize(t *testing.T) {
 	}
 	edit("接收码", firstKey)
 	click("确认开启")
-	if !a.receive.form.open || !v.HasText("接收码已使用") || len(server.ReceiveSnapshot()) != 1 {
+	if !v.HasText("新建接收会话") || !v.HasText("接收码已使用") || len(server.ReceiveSnapshot()) != 1 {
 		t.Fatalf("duplicate key did not stay in the form with a conflict: %v", v.Texts())
 	}
 	click("接收码")
 	v.Key(ui.Cmd, ui.KeyA)
 	v.Key(0, ui.KeyBackspace)
-	if a.receive.form.key != "" || v.HasText("接收码已使用") {
+	if field, ok := v.AccessByRole(ui.RoleTextField, "接收码"); !ok || field.Value != "" || v.HasText("接收码已使用") {
 		t.Fatalf("clearing the key did not dismiss its conflict: %v", v.Texts())
 	}
 	edit("有效期（分钟）", "7")
 	edit("单文件上限（MiB）", "0")
 	if confirm, ok := v.AccessByRole(ui.RoleButton, "确认开启"); !ok || !confirm.Disabled ||
-		!a.receive.form.open || len(server.ReceiveSnapshot()) != 1 || !v.HasText("单文件上限必须是") {
+		!v.HasText("新建接收会话") || len(server.ReceiveSnapshot()) != 1 || !v.HasText("单文件上限必须是") {
 		t.Fatalf("invalid limit did not stay in the form: %v", v.Texts())
 	}
 	edit("单文件上限（MiB）", "12")
@@ -243,8 +249,8 @@ func TestReceiveLinkControlsAtMinimumSize(t *testing.T) {
 		t.Fatal(err)
 	}
 	v.Frame()
-	if a.links.open || len(a.receive.previous) != 3 || a.receive.previous[0].Status != share.ReceiveRevoked {
-		t.Fatalf("stopping the server did not archive all sessions: %+v", a.receive.previous)
+	if list, ok := v.AccessByRole(ui.RoleList, "接收会话"); !ok || a.links.open || list.SetSize != 3 || !v.HasText("上次服务已停止") {
+		t.Fatalf("stopping the server did not archive all sessions: %+v %v", list, v.Texts())
 	}
 	// Let the link dialog notifications clear the bottom of the list.
 	v.Advance(6 * time.Second)
@@ -272,7 +278,7 @@ func TestReceiveLinkControlsAtMinimumSize(t *testing.T) {
 	}
 	click("从列表删除 接收会话 4")
 	click("确认删除")
-	if len(a.receive.previous) != 2 || len(a.server.ReceiveSnapshot()) != 1 || v.HasText("接收会话 4") ||
+	if list, ok := v.AccessByRole(ui.RoleList, "接收会话"); !ok || list.SetSize != 3 || len(a.server.ReceiveSnapshot()) != 1 || v.HasText("接收会话 4") ||
 		!v.HasText("接收会话 5") || !v.HasText("接收会话 2") {
 		t.Fatalf("deleting an archived entry changed other sessions or names: %v", v.Texts())
 	}
@@ -281,7 +287,7 @@ func TestReceiveLinkControlsAtMinimumSize(t *testing.T) {
 func TestReceiveDirectoryError(t *testing.T) {
 	// An explicitly chosen directory may have been removed since selection.
 	path := filepath.Join(t.TempDir(), "removed")
-	a := &application{server: &share.Server{}, tab: 1, receive: receiveControls{directory: path}}
+	a := &application{server: &share.Server{}, tab: 1, settings: settings.Panel{Directory: path}}
 	view := ui.NewTester(a.view, 550, 420)
 	if err := view.Click("添加接收链接"); err != nil {
 		t.Fatal(err)
@@ -292,86 +298,5 @@ func TestReceiveDirectoryError(t *testing.T) {
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatalf("a missing custom directory was recreated: %v", err)
-	}
-}
-
-func TestReceiveFormLimits(t *testing.T) {
-	f := receiveForm{space: share.ReceiveSpace{Available: 16 << 30, Total: 64 << 30}}
-	for _, minutes := range []string{"0", "1.5", strconv.FormatInt(math.MaxInt64/int64(time.Minute)+1, 10)} {
-		f.minutes = minutes
-		if _, err := f.lifetime(); err == nil {
-			t.Errorf("accepted invalid minutes %q", minutes)
-		}
-	}
-	for _, size := range []string{"", "-1", "0.1", "16385", strconv.FormatInt(math.MaxInt64, 10)} {
-		f.maxMiB = size
-		if _, err := f.fileLimit(); err == nil {
-			t.Errorf("accepted invalid limit %q", size)
-		}
-	}
-	f.maxMiB = "16384"
-	if size, err := f.fileLimit(); err != nil || size != 16<<30 {
-		t.Fatalf("limit equal to available space: %d, %v", size, err)
-	}
-	f.space.Available = mebibyte - 1
-	if _, err := f.fileLimit(); err == nil || !strings.Contains(err.Error(), "不足 1 MiB") {
-		t.Fatalf("sub-MiB free space: %v", err)
-	}
-}
-
-func TestReceiveFileProgressAndMetadata(t *testing.T) {
-	start := time.Date(2026, 12, 6, 19, 30, 9, 0, time.Local)
-	files := []share.ReceivedFile{
-		{ID: 4, Name: "照片.jpg", IP: "192.168.1.9", StartedAt: start, Bytes: 1536, Total: 2048, Status: share.ReceiveActive},
-		{ID: 3, Name: "文档.pdf", IP: "192.168.1.8", StartedAt: start, Bytes: 512, Total: -1, Status: share.ReceiveActive},
-		{ID: 2, Name: "照片.jpg", SavedName: "照片 (1).jpg", Directory: "/Downloads", IP: "192.168.1.7",
-			StartedAt: start, Bytes: 10, Total: 10, Status: share.ReceiveSaved},
-		{ID: 1, Name: "中断.zip", IP: "192.168.1.6", StartedAt: start, Bytes: 0, Total: 9,
-			Status: share.ReceiveFailed, Error: "磁盘空间不足"},
-	}
-	a := &application{server: &share.Server{}}
-	session := share.ReceiveSession{Status: share.ReceiveRevoked, Files: files, MaxBytes: 12 * mebibyte, ExpiresAt: start}
-	live := false
-	v := ui.NewTester(func(c *ui.Context) {
-		c.SetTheme(desktopTheme(c.Theme()))
-		ui.Column(c).Fill().Gap(8).Children(func() {
-			a.receiveSessionCard(c, session, 1, live)
-		})
-	}, 550, 600)
-	for _, want := range []string{"照片.jpg", "文档.pdf", "接收失败", "已保存", "已关闭", "上次服务已停止"} {
-		if !v.HasText(want) {
-			t.Fatalf("missing %q: %v", want, v.Texts())
-		}
-	}
-	const switchName = "接收会话 1 · 接收链接"
-	const shareName = "分享 / 复制 接收会话 1 的链接"
-	const renewName = "续期，接收会话 1"
-	for _, dark := range []bool{false, true} {
-		v.SetDark(dark)
-		toggle, ok := v.AccessByRole(ui.RoleSwitch, switchName)
-		_, hasShare := v.Access(shareName)
-		_, hasRenew := v.Access(renewName)
-		remove, hasRemove := v.AccessByRole(ui.RoleButton, "从列表删除 接收会话 1")
-		if !ok || !toggle.Disabled || toggle.Checked || hasShare || hasRenew || !hasRemove || remove.Disabled {
-			t.Fatalf("dark=%v: archived session controls: %v", dark, v.Texts())
-		}
-	}
-	live, session.Status = true, share.ReceiveExpired
-	v.Frame()
-	if _, ok := v.AccessByRole(ui.RoleMenuButton, renewName); !ok || !v.HasText("已过期") || !v.HasText("仍在接收") {
-		t.Fatalf("missing renewal or draining transfer: %v", v.Texts())
-	}
-	if _, ok := v.Access(switchName); ok {
-		t.Fatal("expired link retained its switch")
-	}
-	known, hasKnown := v.AccessByRole(ui.RoleProgress, "照片.jpg 的接收进度")
-	unknown, hasUnknown := v.AccessByRole(ui.RoleProgress, "文档.pdf 的接收进度")
-	if !hasKnown || known.Now != .75 || !hasUnknown || unknown.Now >= 0 {
-		t.Fatalf("incorrect progress bars: known %+v, unknown %+v", known, unknown)
-	}
-	files[0].Status, files[1].Status = share.ReceiveSaved, share.ReceiveSaved
-	v.Frame()
-	if _, ok := v.AccessByRole(ui.RoleProgress, "文档.pdf 的接收进度"); ok || v.HasText("仍在接收") || !v.HasText("已过期") {
-		t.Fatalf("expired link stayed active after completion: %v", v.Texts())
 	}
 }

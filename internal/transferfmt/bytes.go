@@ -21,6 +21,11 @@ func Bytes(value float64) string {
 	return fmt.Sprintf("%.1f %s", value, units[index])
 }
 
+// ByteSize formats a whole byte count using the same units as a transfer rate.
+func ByteSize(n uint64) string {
+	return Bytes(float64(n))
+}
+
 // Progress gives the fraction for a progress bar and the rounded percentage
 // for its label. Receiving all declared bytes completes even an empty file.
 func Progress(bytes, total uint64) (fraction float64, percent int) {

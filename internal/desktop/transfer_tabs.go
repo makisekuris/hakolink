@@ -2,36 +2,30 @@ package desktop
 
 import (
 	"cmp"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 
+	"hakolink/internal/desktop/components"
+	"hakolink/internal/desktop/receive"
+	"hakolink/internal/desktop/sharing"
 	"hakolink/internal/share"
 )
 
-func (a *application) transferTabs(c *ui.Context, files []share.Share) {
-	var inbox []share.ReceiveSession
-	if a.server != nil {
-		inbox = a.server.ReceiveSnapshot()
-	}
-	now := time.Now()
-	a.receive.rates.sample(a.server, inbox, now)
-	if next := a.receive.rates.next; !next.IsZero() {
-		c.After(next.Sub(now))
-	}
+func (a *application) transferTabs(c *ui.Context, files []share.Share, shares sharing.View, receiver receive.View) {
+	inbox := receiver.Snapshot(c)
 	states := transferTabStates(files, inbox)
 	ui.Column(c).Grow(1).Gap(10).Children(func() {
 		var tabs [2]ui.Element
 		ui.Row(c).Justify(ui.Center).Children(func() {
 			tabs = transferTabList(c, &a.tab, states)
 		})
-		panel := ui.Column(c.Key(states[a.tab].name)).Grow(1).Gap(8).Role(ui.RoleTabPanel).Label(states[a.tab].name)
+		panel := ui.Column(c.Key(states[a.tab].name)).Grow(1).Role(ui.RoleTabPanel).Label(states[a.tab].name)
 		tabs[a.tab].Controls(panel)
 		panel.Children(func() {
 			if a.tab == 0 {
-				a.fileQueue(c, files)
+				shares.List(c, files, a.settings.Open || a.problem.open || a.links.open)
 			} else {
-				a.receiveSessions(c, inbox)
+				receiver.List(c, inbox)
 			}
 		})
 	})
@@ -51,7 +45,7 @@ func transferTabList(c *ui.Context, selected *int, states [2]transferTabState) [
 			titleColor := t.TextMuted
 			if i == *selected {
 				titleColor = t.Text
-				tab.Background(cardBackground(t)).Border(1, t.Border.Mix(t.TextMuted, .25))
+				tab.Background(components.CardBackground(t)).Border(1, t.Border.Mix(t.TextMuted, .25))
 			} else if tab.Hovered() {
 				tab.Background(t.SurfacePressed)
 			}

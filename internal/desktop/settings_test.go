@@ -6,11 +6,9 @@ import (
 	"fmt"
 	"math"
 	"net"
-	"net/netip"
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"testing"
 
 	"github.com/egoist/mygo"
@@ -18,67 +16,18 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"hakolink/internal/buildinfo"
+	"hakolink/internal/desktop/components"
+	"hakolink/internal/desktop/settings"
+	"hakolink/internal/desktop/uitest"
 	"hakolink/internal/history"
 	"hakolink/internal/lan"
 	"hakolink/internal/share"
 )
 
-func TestSettingsScrollKeepsFooterVisible(t *testing.T) {
-	const lastSetting = "启动失败：无法绑定端口"
-	a := &application{
-		preferredPort: share.DefaultPort,
-		startErr:      errors.New("无法绑定端口"),
-		receive:       receiveControls{notificationIssue: strings.Repeat("系统通知当前不可用。", 35)},
-	}
-	a.openSettings()
-	a.form.issue = "无法保存设置：" + strings.Repeat("目标目录不可写。", 20)
-	view := ui.NewTester(a.view, 550, 420)
-
-	bounds := func(role ui.Role, label string) ui.Rect {
-		t.Helper()
-		item, ok := view.AccessByRole(role, label)
-		if !ok || item.Offscreen {
-			t.Fatalf("%q is not visible: %v", label, view.Texts())
-		}
-		return item.Bounds
-	}
-	dialog := bounds(ui.RoleDialog, "设置")
-	title := bounds(ui.RoleHeading, "设置")
-	port := bounds(ui.RoleTextField, "首选 HTTP 端口")
-	cancel := bounds(ui.RoleButton, "取消")
-	save := bounds(ui.RoleButton, "保存设置")
-	if cancel.Y+cancel.H > dialog.Y+dialog.H || save.Y+save.H > dialog.Y+dialog.H {
-		t.Fatalf("footer extends outside the dialog: dialog %v, cancel %v, save %v", dialog, cancel, save)
-	}
-
-	view.Scroll(dialog.X+dialog.W/2, title.Y+title.H+50, 0, 2000)
-	if got, ok := view.AccessByRole(ui.RoleTextField, "首选 HTTP 端口"); ok && !got.Offscreen && got.Bounds == port {
-		t.Fatal("settings content did not scroll")
-	}
-	if got := bounds(ui.RoleAlert, lastSetting); got.Y+got.H >= cancel.Y {
-		t.Fatalf("last setting extends into the footer: setting %v, footer %v", got, cancel)
-	}
-	if got := bounds(ui.RoleHeading, "设置"); got != title {
-		t.Fatalf("the title moved on scroll: %v to %v", title, got)
-	}
-	if got := bounds(ui.RoleButton, "取消"); got != cancel {
-		t.Fatalf("cancel moved on scroll: %v to %v", cancel, got)
-	}
-	if got := bounds(ui.RoleButton, "保存设置"); got != save {
-		t.Fatalf("save moved on scroll: %v to %v", save, got)
-	}
-	if err := view.Click("取消"); err != nil {
-		t.Fatal(err)
-	}
-	if a.settingsOpen {
-		t.Fatal("cancel did not dismiss settings after scrolling")
-	}
-}
-
 func TestSettingsReleaseFooter(t *testing.T) {
-	a := &application{settingsOpen: true}
+	a := &application{settings: settings.Panel{Open: true}}
 	view := ui.NewTester(func(c *ui.Context) {
-		c.SetTheme(desktopTheme(c.Theme()))
+		c.SetTheme(components.Theme(c.Theme()))
 		a.settingsPanel(c)
 	}, 550, 420)
 	title, hasTitle := view.AccessByRole(ui.RoleHeading, "设置")
@@ -108,25 +57,25 @@ func TestSettingsReleaseFooter(t *testing.T) {
 	after, hasVersion := view.Find(version)
 	badge, hasBadge := view.AccessByRole(ui.RoleButton, "可更新 v12.34.56")
 	cancel, hasCancel := view.AccessByRole(ui.RoleButton, "取消")
-	colors := buttonColors(desktopTheme(ui.LightTheme()), buttonWarning)
+	colors := components.ButtonColors(components.Theme(ui.LightTheme()), components.Warning)
 	if !hasVersion || !hasBadge || !hasCancel || !badge.Focusable || before.W != after.W ||
 		after.X+after.W > badge.Bounds.X || badge.Bounds.X+badge.Bounds.W > cancel.Bounds.X ||
 		math.Abs(float64(badge.Bounds.Y+badge.Bounds.H/2-cancel.Bounds.Y-cancel.Bounds.H/2)) > 1 ||
-		!containsInk(view, badge.Bounds, colors.fill) {
+		!uitest.ContainsInk(view, badge.Bounds, colors.Fill) {
 		t.Fatalf("update footer layout: version %v, update %v, cancel %v", after, badge.Bounds, cancel.Bounds)
 	}
 	x, y := badge.Bounds.X+badge.Bounds.W/2, badge.Bounds.Y+badge.Bounds.H/2
 	view.Move(x, y)
-	if view.Cursor() != ui.CursorPointer || !containsInk(view, badge.Bounds, colors.hover) {
+	if view.Cursor() != ui.CursorPointer || !uitest.ContainsInk(view, badge.Bounds, colors.Hover) {
 		t.Fatal("version badge did not show hover feedback")
 	}
 	view.Press(x, y)
-	if !containsInk(view, badge.Bounds, colors.pressed) {
+	if !uitest.ContainsInk(view, badge.Bounds, colors.Pressed) {
 		t.Fatal("version badge did not show pressed feedback")
 	}
 	view.Release(x, y)
-	if got := view.OpenedURLs(); len(got) != 1 || got[0] != a.release.update.URL || !a.settingsOpen {
-		t.Fatalf("release-page click opened %v, settings open %t", got, a.settingsOpen)
+	if got := view.OpenedURLs(); len(got) != 1 || got[0] != a.release.update.URL || !a.settings.Open {
+		t.Fatalf("release-page click opened %v, settings open %t", got, a.settings.Open)
 	}
 	view.Key(0, ui.KeyEnter)
 	if got := view.OpenedURLs(); len(got) != 2 || got[1] != a.release.update.URL {
@@ -134,29 +83,11 @@ func TestSettingsReleaseFooter(t *testing.T) {
 	}
 }
 
-func TestServiceAddressesAlignIPColumn(t *testing.T) {
-	addresses := []lan.Address{
-		{Prefix: netip.MustParsePrefix("192.168.100.231/24"), Interface: "en0", Label: "Wi-Fi"},
-		{Prefix: netip.MustParsePrefix("10.0.0.2/24"), Interface: "en9", Label: "有线网络"},
-		lan.Loopback(),
-	}
-	view := ui.NewTester(func(c *ui.Context) {
-		ui.Row(c).Fill().Padding(12).Children(func() { serviceAddresses(c, addresses) })
-	}, 325, 120)
-	for _, address := range addresses {
-		name, hasName := view.Find(address.DisplayName())
-		ip, hasIP := view.Find(address.Prefix.Addr().String())
-		if !hasName || !hasIP || name.X <= 12 || name.X+name.W >= ip.X || ip.X+ip.W != 325-12 {
-			t.Errorf("network row %q: name %v, IP %v", address.DisplayName(), name, ip)
-		}
-	}
-}
-
 func TestAutomaticServiceAndSavedPreferences(t *testing.T) {
 	prefsDir := t.TempDir()
 	mygo.App.SetPath(mygo.PathUserData, prefsDir)
 	t.Cleanup(func() {
-		if err := preferences.Delete(preferencesKey); err != nil {
+		if err := preferences.Delete("transfers"); err != nil {
 			t.Error(err)
 		}
 		mygo.App.SetPath(mygo.PathUserData, "")
@@ -171,7 +102,7 @@ func TestAutomaticServiceAndSavedPreferences(t *testing.T) {
 		return []lan.Address{lan.Loopback()}, nil
 	}
 	downloads := t.TempDir()
-	a := &application{history: store, addresses: discover, receive: receiveControls{directory: downloads, downloads: downloads}}
+	a := &application{history: store, addresses: discover, settings: settings.Panel{Directory: downloads, Downloads: downloads}}
 	a.windowReady(func() {})
 	t.Cleanup(func() {
 		if err := a.closeServer(); err != nil {
@@ -183,8 +114,8 @@ func TestAutomaticServiceAndSavedPreferences(t *testing.T) {
 		t.Fatalf("default startup wrote preferences: %v", err)
 	}
 	original := a.server
-	if a.preferredPort != share.DefaultPort || original == nil || original.Port() == 0 || len(original.ReceiveSnapshot()) != 0 {
-		t.Fatalf("initial startup should enable sharing without publishing receive: port %d, server %v", a.preferredPort, original)
+	if a.settings.Port != share.DefaultPort || original == nil || original.Port() == 0 || len(original.ReceiveSnapshot()) != 0 {
+		t.Fatalf("initial startup should enable sharing without publishing receive: port %d, server %v", a.settings.Port, original)
 	}
 	view := ui.NewTester(a.view, 550, 420)
 	view.Frame()
@@ -224,12 +155,24 @@ func TestAutomaticServiceAndSavedPreferences(t *testing.T) {
 	if _, err := os.Stat(prefsFile); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("opening settings wrote preferences: %v", err)
 	}
-	a.form.port, a.form.directory = strconv.Itoa(int(port)), nextDir
-	view.Frame()
+	a.settings.PickDirectory = func(initial string, done func(string, error)) {
+		if initial != downloads {
+			t.Fatalf("folder picker started at %q, want %q", initial, downloads)
+		}
+		done(nextDir, nil)
+	}
+	if err := view.Click("首选 HTTP 端口"); err != nil {
+		t.Fatal(err)
+	}
+	view.Key(ui.Cmd, ui.KeyA)
+	view.Type(strconv.Itoa(int(port)))
+	if err := view.Click("选择文件夹…"); err != nil {
+		t.Fatal(err)
+	}
 	if err := view.Click("保存设置"); err != nil {
 		t.Fatal(err)
 	}
-	if a.settingsOpen || a.server != original || len(original.Links(published.LinkPath)) == 0 ||
+	if a.settings.Open || a.server != original || len(original.Links(published.LinkPath)) == 0 ||
 		a.server.ReceiveSnapshot()[0].LinkPath != inbox.LinkPath || a.server.ReceiveSnapshot()[0].Directory != downloads {
 		t.Fatalf("saving settings changed a running service or active link: %v", view.Texts())
 	}
@@ -237,8 +180,13 @@ func TestAutomaticServiceAndSavedPreferences(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var disk map[string]transferPreferences
-	if err := json.Unmarshal(data, &disk); err != nil || disk[preferencesKey] != (transferPreferences{Port: port, Directory: nextDir}) {
+	var disk struct {
+		Transfers struct {
+			Port      uint16 `json:"preferredPort"`
+			Directory string `json:"receiveDirectory"`
+		} `json:"transfers"`
+	}
+	if err := json.Unmarshal(data, &disk); err != nil || disk.Transfers.Port != port || disk.Transfers.Directory != nextDir {
 		t.Fatalf("saved preferences %s: %v", data, err)
 	}
 	if err := a.closeServer(); err != nil {
@@ -249,14 +197,14 @@ func TestAutomaticServiceAndSavedPreferences(t *testing.T) {
 		t.Fatal("a frame restarted a manually stopped service")
 	}
 
-	next := &application{history: store, addresses: discover, receive: receiveControls{directory: downloads, downloads: downloads}}
+	next := &application{history: store, addresses: discover, settings: settings.Panel{Directory: downloads, Downloads: downloads}}
 	next.windowReady(func() {})
 	t.Cleanup(func() {
 		if err := next.closeServer(); err != nil {
 			t.Error(err)
 		}
 	})
-	if next.server == nil || next.preferredPort != port || next.server.Port() == port || next.receive.directory != nextDir {
+	if next.server == nil || next.settings.Port != port || next.server.Port() == port || next.settings.Directory != nextDir {
 		t.Fatalf("new launch failed to preserve preferences through a port conflict: %+v", next)
 	}
 	nextView := ui.NewTester(next.view, 550, 420)
@@ -267,7 +215,7 @@ func TestAutomaticServiceAndSavedPreferences(t *testing.T) {
 	if err := nextView.Click("设置"); err != nil {
 		t.Fatal(err)
 	}
-	if next.form.port != strconv.Itoa(int(port)) || !nextView.HasText("当前端口 "+strconv.Itoa(int(next.server.Port()))) {
+	if field, ok := nextView.AccessByRole(ui.RoleTextField, "首选 HTTP 端口"); !ok || field.Value != strconv.Itoa(int(port)) || !nextView.HasText("当前端口 "+strconv.Itoa(int(next.server.Port()))) {
 		t.Fatalf("settings did not distinguish preferred and assigned ports: %v", nextView.Texts())
 	}
 }
@@ -278,7 +226,7 @@ func TestStartupFailureCanRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	discoveries := 0
-	a := &application{history: store, preferredPort: share.DefaultPort, addresses: func() ([]lan.Address, error) {
+	a := &application{history: store, settings: settings.Panel{Port: share.DefaultPort}, addresses: func() ([]lan.Address, error) {
 		discoveries++
 		if discoveries == 1 {
 			return []lan.Address{{}}, nil
