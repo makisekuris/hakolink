@@ -26,13 +26,15 @@ type Transfer struct {
 
 type Share struct {
 	history.File
-	ID        string
-	LinkPath  string
-	Completed uint64
-	BytesSent uint64
-	Active    []Transfer
-	Revoked   bool
-	Source    SourceStatus
+	ID           string
+	LinkPath     string
+	HasRequests  bool
+	UsedRequests uint64 // Consumed from this link's allowance.
+	Completed    uint64
+	BytesSent    uint64
+	Active       []Transfer
+	Revoked      bool
+	Source       SourceStatus
 }
 
 type sharedFile struct {
@@ -130,11 +132,24 @@ func (f *sharedFile) snapshot() Share {
 	return row
 }
 
+// downloadOpen runs under s.mu and releases the link's file reference on expiry.
+func (s *Server) downloadOpen(f *sharedFile, now time.Time) bool {
+	if f == nil || f.share.Revoked {
+		return false
+	}
+	if hours := f.share.Limits.LifetimeHours; hours > 0 && !now.Before(f.share.SharedAt.Add(time.Duration(hours)*time.Hour)) {
+		s.revoke(f)
+		return false
+	}
+	return true
+}
+
 func (s *Server) Snapshot() []Share {
 	s.mu.Lock()
+	now := time.Now()
 	rows := make([]Share, 0, len(s.files))
 	for _, f := range s.files {
-		if f.removed || (f.share.Revoked && len(f.active) == 0) {
+		if f.removed || (!s.downloadOpen(f, now) && len(f.active) == 0) {
 			continue
 		}
 		rows = append(rows, f.snapshot())

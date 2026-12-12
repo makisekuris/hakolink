@@ -31,11 +31,11 @@ func (s *Store) RecordShare(file File) error {
 		entry = new(fileHistory)
 		s.files[file.Path] = entry
 	}
-	previous := entry.File
-	entry.File = file
+	previous, used := entry.File, entry.UsedRequests
+	entry.File, entry.UsedRequests = file, 0
 	if err := s.save(); err != nil {
 		if existed {
-			entry.File = previous
+			entry.File, entry.UsedRequests = previous, used
 		} else {
 			delete(s.files, file.Path)
 		}
@@ -67,7 +67,10 @@ func (s *Store) Files() []Summary {
 	s.mu.RLock()
 	rows := make([]Summary, 0, len(s.files))
 	for _, f := range s.files {
-		rows = append(rows, Summary{File: f.File, Completed: f.completed, BytesSent: f.bytesSent})
+		rows = append(rows, Summary{
+			File: f.File, HasRequests: len(f.Downloads) > 0, UsedRequests: f.UsedRequests,
+			Completed: f.completed, BytesSent: f.bytesSent,
+		})
 	}
 	s.mu.RUnlock()
 	slices.SortFunc(rows, func(a, b Summary) int {
@@ -172,6 +175,11 @@ func (s *Store) Finish(id string, file File, attempt Attempt) error {
 	}
 	d.Attempts = append(d.Attempts, attempt)
 	entry.count(d, attempt)
+	// Old links can finish writing history after this path has been shared again.
+	if entry.File.SharedAt.Equal(file.SharedAt) && file.Limits.MaxRequests > 0 &&
+		(!file.Limits.SingleUse() || attempt.Status == Completed) {
+		entry.UsedRequests++
+	}
 	return s.save()
 }
 

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"syscall"
+	"time"
 
 	"hakolink/internal/history"
 )
@@ -126,10 +127,10 @@ func (s *Server) checkSource(f *sharedFile) {
 	f.checkMu.Lock()
 	defer f.checkMu.Unlock()
 	s.mu.Lock()
-	revoked := f.share.Revoked
+	open := s.downloadOpen(f, time.Now())
 	s.mu.Unlock()
 	held, status := f.inspectContent()
-	if !revoked && status.Kind == SourceOK {
+	if open && status.Kind == SourceOK {
 		path, current, err := openRegularSource(f.share.Path)
 		switch {
 		case err != nil:

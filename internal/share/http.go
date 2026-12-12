@@ -27,7 +27,7 @@ func (s *Server) serveFile(out http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Lock()
 	f := s.files[id]
-	if f == nil || f.share.Revoked {
+	if !s.downloadOpen(f, time.Now()) {
 		s.mu.Unlock()
 		serveLinkNotFound(out, r, web.DownloadLink)
 		return
@@ -46,9 +46,9 @@ func (s *Server) serveFile(out http.ResponseWriter, r *http.Request) {
 	defer w.release()
 	s.checkSource(f)
 	s.mu.Lock()
-	revoked, unavailable := f.share.Revoked, f.share.Source.Kind == SourceUnavailable
+	open, unavailable := s.downloadOpen(f, time.Now()), f.share.Source.Kind == SourceUnavailable
 	s.mu.Unlock()
-	if revoked {
+	if !open {
 		serveLinkNotFound(out, r, web.DownloadLink)
 		return
 	}
@@ -62,6 +62,12 @@ func (s *Server) serveFile(out http.ResponseWriter, r *http.Request) {
 		r.URL.Query().Get("download") != "1" && acceptsHTML(r.Header.Values("Accept")) {
 		web.ServeDownloadPage(out, r, f.share.Name, f.share.Size)
 		return
+	}
+	// A single send completes with one whole-file response, including on retry.
+	// Negotiate the landing page above using the client's original headers.
+	if f.share.Limits.SingleUse() && r.Header.Get("Range") != "" {
+		r = r.Clone(r.Context())
+		r.Header.Del("Range")
 	}
 	if r.Method == http.MethodGet {
 		ip, _, err := net.SplitHostPort(r.RemoteAddr)
@@ -98,11 +104,55 @@ type downloadWriter struct {
 	request      *http.Request
 	reader       *Transfer
 	body         bool
+	rejected     bool
 	active       bool
 	writeFailed  bool
 	sourceFailed bool
 	nextCheck    time.Time
 	complete     bool
+}
+
+// ServeContent has selected a valid 200/206 file body. Reserve its place
+// before sending headers, across all listeners and concurrent requests.
+func (w *downloadWriter) beginDownload() int {
+	s, f := w.server, w.file
+	s.historyMu.Lock()
+	defer s.historyMu.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	limits := f.share.Limits
+	if limits != (history.ShareLimits{}) && !s.downloadOpen(f, time.Now()) {
+		return http.StatusNotFound
+	}
+	if limits.SingleUse() && len(f.active) > 0 {
+		return http.StatusConflict
+	}
+	if !f.removed {
+		w.reader.DownloadID = s.store.Begin(f.share.File, w.attempt())
+		f.active = append(f.active, w.reader)
+		w.active = true
+	}
+	if limits.MaxRequests > 1 {
+		f.share.UsedRequests++
+		if f.share.UsedRequests == limits.MaxRequests {
+			s.revoke(f)
+		}
+	}
+	return 0
+}
+
+func (w *downloadWriter) reject(status int) {
+	for _, header := range []string{
+		"Accept-Ranges", "Content-Disposition", "Content-Length", "Content-Range",
+		"Content-Type", "ETag", "Last-Modified",
+	} {
+		w.Header().Del(header)
+	}
+	if status == http.StatusNotFound {
+		serveLinkNotFound(w.ResponseWriter, w.request, web.DownloadLink)
+		return
+	}
+	http.Error(w.ResponseWriter, "该链接正在发送文件，请稍后重试。", status)
 }
 
 // A slow peer may already be blocking a socket write when another request or
@@ -139,24 +189,22 @@ func (w *downloadWriter) checkContent() bool {
 func (w *downloadWriter) WriteHeader(status int) {
 	if status == http.StatusOK || status == http.StatusPartialContent {
 		w.Header().Set("Content-Disposition", w.file.disposition)
+		if w.file.share.Limits.SingleUse() {
+			w.Header().Del("Accept-Ranges")
+		}
 		if w.reader != nil {
-			w.body = true
 			length, err := strconv.ParseUint(w.Header().Get("Content-Length"), 10, 64)
 			if err != nil {
 				panic(fmt.Errorf("invalid Content-Length from http.ServeContent: %w", err))
 			}
 			w.reader.TotalBytes = length
 			w.reader.Offset = responseOffset(status, w.request.Header.Get("Range"), w.Header().Get("Content-Range"))
-			s := w.server
-			s.historyMu.Lock()
-			if !w.file.removed {
-				w.reader.DownloadID = s.store.Begin(w.file.share.File, w.attempt())
-				s.mu.Lock()
-				w.file.active = append(w.file.active, w.reader)
-				s.mu.Unlock()
-				w.active = true
+			if rejection := w.beginDownload(); rejection != 0 {
+				w.rejected = true
+				w.reject(rejection)
+				return
 			}
-			s.historyMu.Unlock()
+			w.body = true
 		}
 	}
 	w.ResponseWriter.WriteHeader(status)
@@ -188,6 +236,9 @@ func (w *downloadWriter) attempt() history.Attempt {
 }
 
 func (w *downloadWriter) Write(body []byte) (int, error) {
+	if w.rejected {
+		return 0, http.ErrAbortHandler
+	}
 	if w.body {
 		final := w.reader.BytesSent+uint64(len(body)) == w.reader.TotalBytes
 		if w.file.contentChanged.Err() != nil || final || !time.Now().Before(w.nextCheck) {
@@ -225,6 +276,11 @@ func (w *downloadWriter) release() {
 			attempt.Status = history.Stopped
 		default:
 			attempt.Status = history.Interrupted
+		}
+		w.file.share.HasRequests = true
+		if w.file.share.Limits.SingleUse() && attempt.Status == history.Completed {
+			w.file.share.UsedRequests++
+			s.revoke(w.file)
 		}
 		// Keep the live reader visible until its history entry is available.
 		// Other downloads can update their progress while the store saves it.

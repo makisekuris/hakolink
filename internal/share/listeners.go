@@ -81,7 +81,7 @@ func (s *Server) CheckedLinks(linkPath string) []Link {
 	if id, ok := strings.CutPrefix(linkPath, downloadPrefix); ok {
 		s.mu.Lock()
 		f := s.files[id]
-		if s.closed || f == nil || f.share.Revoked {
+		if s.closed || !s.downloadOpen(f, time.Now()) {
 			s.mu.Unlock()
 			return nil
 		}
@@ -105,7 +105,8 @@ func (s *Server) Links(linkPath string) []Link {
 		return nil
 	}
 	if id, ok := strings.CutPrefix(linkPath, downloadPrefix); ok {
-		if file := s.files[id]; file == nil || file.share.Revoked || file.share.Source.Kind == SourceUnavailable {
+		file := s.files[id]
+		if !s.downloadOpen(file, time.Now()) || file.share.Source.Kind == SourceUnavailable {
 			return nil
 		}
 	} else if !s.inbox.isOpen(s.inbox.byPath[linkPath], time.Now()) {

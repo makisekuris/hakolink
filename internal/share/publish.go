@@ -17,16 +17,26 @@ import (
 
 // Share selects the current file at path. A changed file gets a new URL.
 func (s *Server) Share(path string) (Share, error) {
-	return s.shareFile(path, nil)
+	return s.ShareWithLimits(path, history.ShareLimits{})
+}
+
+// ShareWithLimits selects the current file at path and applies limits to a new
+// download generation. A live generation with the same source and limits is
+// returned unchanged; changing limits publishes a fresh URL.
+func (s *Server) ShareWithLimits(path string, limits history.ShareLimits) (Share, error) {
+	return s.shareFile(path, nil, limits)
 }
 
 // ShareSaved enables sharing for a file in the owner's list only if the
 // descriptor opened for downloads matches the saved version.
 func (s *Server) ShareSaved(file history.File) (Share, error) {
-	return s.shareFile(file.Path, &file)
+	return s.shareFile(file.Path, &file, file.Limits)
 }
 
-func (s *Server) shareFile(path string, saved *history.File) (Share, error) {
+func (s *Server) shareFile(path string, saved *history.File, limits history.ShareLimits) (Share, error) {
+	if err := limits.Validate(); err != nil {
+		return Share{}, err
+	}
 	path, err := filepath.Abs(path)
 	if err != nil {
 		return Share{}, err
@@ -50,20 +60,23 @@ func (s *Server) shareFile(path string, saved *history.File) (Share, error) {
 		if f != nil {
 			s.checkSource(f)
 			s.mu.Lock()
+			open := s.downloadOpen(f, time.Now())
 			row := f.snapshot()
 			s.dropRef(f)
 			s.mu.Unlock()
-			if !row.Revoked {
+			if open {
 				if row.Source.Kind == SourceUnavailable {
 					return Share{}, errors.New(row.Source.Detail)
 				}
 				if err := checkSavedSelection(saved, row.File); err != nil {
 					return Share{}, err
 				}
-				return row, nil
+				if row.Limits == limits {
+					return row, nil
+				}
 			}
 		}
-		row, retry, err := s.publish(path, saved)
+		row, retry, err := s.publish(path, saved, limits, f)
 		if err != nil || !retry {
 			return row, err
 		}
@@ -79,7 +92,7 @@ func checkSavedSelection(saved *history.File, current history.File) error {
 	return nil
 }
 
-func (s *Server) publish(path string, saved *history.File) (row Share, retry bool, err error) {
+func (s *Server) publish(path string, saved *history.File, limits history.ShareLimits, previous *sharedFile) (row Share, retry bool, err error) {
 	file, info, err := openRegularSource(path)
 	if err != nil {
 		return Share{}, false, err
@@ -96,6 +109,7 @@ func (s *Server) publish(path string, saved *history.File) (row Share, retry boo
 	if err := checkSavedSelection(saved, meta); err != nil {
 		return Share{}, false, err
 	}
+	meta.Limits = limits
 	safeName := strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) || r == '\\' {
 			return '_'
@@ -107,12 +121,12 @@ func (s *Server) publish(path string, saved *history.File) (row Share, retry boo
 	s.historyMu.Lock()
 	defer s.historyMu.Unlock()
 	s.mu.Lock()
-	closed, published := s.closed, s.byPath[path] != nil
+	closed, current := s.closed, s.byPath[path]
 	s.mu.Unlock()
 	if closed {
 		return Share{}, false, net.ErrClosed
 	}
-	if published {
+	if current != nil && current != previous {
 		return Share{}, true, nil
 	}
 	meta.SharedAt = time.Now()
@@ -124,6 +138,9 @@ func (s *Server) publish(path string, saved *history.File) (row Share, retry boo
 	id := rand.Text()
 	for s.files[id] != nil {
 		id = rand.Text()
+	}
+	if current != nil {
+		s.revoke(current)
 	}
 	row = Share{
 		File: meta, ID: id, LinkPath: downloadPrefix + id,

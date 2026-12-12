@@ -107,7 +107,7 @@ func TestReopenResumeAndFreshDownload(t *testing.T) {
 	if target := store.Downloads(file.Path)[1].Attempts[0]; target != first {
 		t.Fatalf("caller modified stored attempt: %+v", target)
 	}
-	want := []history.Summary{{File: file, Completed: 2, BytesSent: 220}}
+	want := []history.Summary{{File: file, HasRequests: true, Completed: 2, BytesSent: 220}}
 	if got := store.Files(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("summary = %+v, want %+v", got, want)
 	}
@@ -258,6 +258,55 @@ func TestOlderDownloadDoesNotReplaceLatestFile(t *testing.T) {
 	}
 	if store.Files()[0].File != latest || store.Downloads(old.Path)[0].File != old {
 		t.Fatal("latest share and historical version lost their distinct metadata")
+	}
+}
+
+func TestShareLimitsAndRequestStatusAcrossRestart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "history.json")
+	// An existing entry from before share limits were introduced.
+	const legacy = `{"/shared/example.bin":{"file":{"path":"/shared/example.bin","name":"example.bin"}}}`
+	if err := os.WriteFile(path, []byte(legacy), 0600); err != nil {
+		t.Fatal(err)
+	}
+	store := open(t, path)
+	row := store.Files()[0]
+	if row.File.Limits != (history.ShareLimits{}) || row.HasRequests {
+		t.Fatalf("legacy share = %+v", row)
+	}
+	limits := history.ShareLimits{LifetimeHours: 36, MaxRequests: 5}
+	row.File.Limits = limits
+	if err := store.RecordShare(row.File); err != nil {
+		t.Fatal(err)
+	}
+	record(t, store, row.File, connection(1, 0, 0, history.Interrupted))
+	got := open(t, path).Files()[0]
+	if got.File.Limits != limits || !got.HasRequests || got.UsedRequests != 1 || got.Completed != 0 || got.BytesSent != 0 {
+		t.Fatalf("reopened share with an interrupted request = %+v", got)
+	}
+	pending := connection(2, 0, 0, history.Interrupted)
+	id := store.Begin(row.File, startOf(pending))
+	renewed := row.File
+	renewed.SharedAt = row.File.SharedAt.Add(time.Hour)
+	if err := store.RecordShare(renewed); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Finish(id, row.File, pending); err != nil {
+		t.Fatal(err)
+	}
+	if got := open(t, path).Files()[0]; got.UsedRequests != 0 || !got.HasRequests {
+		t.Fatalf("old link used a download from the new link: %+v", got)
+	}
+}
+
+func TestOpenSavedSingleUseAsOneDownload(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "history.json")
+	const saved = `{"/a":{"file":{"path":"/a","limits":{"singleUse":true,"maxRequests":5,"lifetimeHours":36}}}}`
+	if err := os.WriteFile(path, []byte(saved), 0600); err != nil {
+		t.Fatal(err)
+	}
+	limits := open(t, path).Files()[0].File.Limits
+	if !limits.SingleUse() || limits.LifetimeHours != 36 {
+		t.Fatalf("converted single-use settings = %+v", limits)
 	}
 }
 

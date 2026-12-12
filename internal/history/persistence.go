@@ -8,6 +8,23 @@ import (
 	"path/filepath"
 )
 
+// Read saved settings that kept single-use separate from the request count.
+func (l *ShareLimits) UnmarshalJSON(data []byte) error {
+	type storedLimits ShareLimits
+	var saved struct {
+		storedLimits
+		SingleUse bool `json:"singleUse"`
+	}
+	if err := json.Unmarshal(data, &saved); err != nil {
+		return err
+	}
+	*l = ShareLimits(saved.storedLimits)
+	if saved.SingleUse {
+		l.MaxRequests = 1
+	}
+	return l.Validate()
+}
+
 // Open reads existing history without creating files. An empty path selects
 // an in-memory store.
 func Open(path string) (*Store, error) {

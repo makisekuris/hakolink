@@ -1,16 +1,37 @@
 // Package history keeps local file shares and the terminal HTTP download attempts for each file.
 package history
 
-import "time"
+import (
+	"errors"
+	"math"
+	"time"
+)
+
+// ShareLimits apply to each new download link. Zero means unlimited.
+type ShareLimits struct {
+	LifetimeHours int64  `json:"lifetimeHours,omitempty"`
+	MaxRequests   uint64 `json:"maxRequests,omitempty"`
+}
+
+// A link with one download available closes on its first successful whole-file send.
+func (l ShareLimits) SingleUse() bool { return l.MaxRequests == 1 }
+
+func (l ShareLimits) Validate() error {
+	if l.LifetimeHours < 0 || l.LifetimeHours > math.MaxInt64/int64(time.Hour) {
+		return errors.New("有效期超出可用的小时范围")
+	}
+	return nil
+}
 
 type File struct {
-	Path       string    `json:"path"`
-	Name       string    `json:"name"`
-	Identity   string    `json:"identity"`
-	Size       int64     `json:"size"`
-	CreatedAt  time.Time `json:"createdAt"`
-	ModifiedAt time.Time `json:"modifiedAt"`
-	SharedAt   time.Time `json:"sharedAt"`
+	Path       string      `json:"path"`
+	Name       string      `json:"name"`
+	Identity   string      `json:"identity"`
+	Size       int64       `json:"size"`
+	CreatedAt  time.Time   `json:"createdAt"`
+	ModifiedAt time.Time   `json:"modifiedAt"`
+	SharedAt   time.Time   `json:"sharedAt"`
+	Limits     ShareLimits `json:"limits,omitzero"`
 }
 
 func (f File) sameVersion(other File) bool {
@@ -71,16 +92,19 @@ func (d *Download) coversOffset(offset int64) bool {
 }
 
 type Summary struct {
-	File      File
-	Completed uint64
-	BytesSent uint64 // Actual response bytes, including bytes sent again after a retry.
+	File         File
+	HasRequests  bool   // Includes interrupted attempts that sent zero bytes.
+	UsedRequests uint64 // Consumed from the latest link's allowance.
+	Completed    uint64
+	BytesSent    uint64 // Actual response bytes, including bytes sent again after a retry.
 }
 
 type fileHistory struct {
-	File      File        `json:"file"`
-	Downloads []*Download `json:"downloads,omitempty"`
-	completed uint64
-	bytesSent uint64
+	File         File        `json:"file"`
+	Downloads    []*Download `json:"downloads,omitempty"`
+	UsedRequests uint64      `json:"usedRequests,omitempty"`
+	completed    uint64
+	bytesSent    uint64
 }
 
 // All derived counters can be rebuilt from the terminal attempts on disk.
