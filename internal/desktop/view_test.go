@@ -226,18 +226,13 @@ func TestRevokedFileKeepsActiveReaders(t *testing.T) {
 	}, 550, 420)
 	checkProgress := func() {
 		t.Helper()
-		tr := file.Active[0]
-		ip, hasIP := view.Find(tr.IP)
-		counts, hasCounts := view.Find("1.5 KiB / 2.0 KiB (75%)")
-		started, hasTime := view.Find(tr.StartedAt.Local().Format("15:04:05 开始"))
-		bar, hasBar := view.AccessByRole(ui.RoleProgress, tr.IP+" 的下载进度")
-		if !hasIP || !hasCounts || !hasTime || !hasBar || bar.Now != .75 {
-			t.Fatalf("missing request progress: %v, bar %+v", view.Texts(), bar)
+		if !view.HasText("请求中") || view.HasText(file.Active[0].IP) ||
+			view.HasText("1.5 KiB / 2.0 KiB (75%)") ||
+			view.HasText(file.Active[0].StartedAt.Local().Format("15:04:05 开始")) {
+			t.Fatalf("active request details expanded the shared row: %v", view.Texts())
 		}
-		if ip.X+ip.W > counts.X || counts.X+counts.W > started.X || started.X+started.W > 550 ||
-			counts.Y >= ip.Y+ip.H || ip.Y >= counts.Y+counts.H ||
-			bar.Bounds.Y < ip.Y+ip.H || bar.Bounds.W < started.X+started.W-ip.X || bar.Bounds.H <= 0 {
-			t.Fatalf("reader row layout: IP %v, progress %v, start %v, bar %v", ip, counts, started, bar.Bounds)
+		if _, hasBar := view.AccessByRole(ui.RoleProgress, file.Active[0].IP+" 的下载进度"); hasBar {
+			t.Fatal("active request progress should stay in the file drawer")
 		}
 	}
 	checkProgress()
@@ -311,27 +306,5 @@ func assertTransferButtonColors(t *testing.T, view *ui.Tester, bounds ui.Rect, c
 	}
 	if !containsInk(view, content, colors.ink) {
 		t.Fatalf("button at %v is missing text or icon color %v", bounds, colors.ink)
-	}
-}
-
-func TestProgressAtCompletionBoundary(t *testing.T) {
-	const large = 1 << 60
-	for _, tt := range []struct {
-		name        string
-		sent, total uint64
-		text        string
-	}{
-		{"empty", 0, 0, "0 B / 0 B (100%)"},
-		{"one byte left", large - 1, large, "1.0 EiB / 1.0 EiB (99%)"},
-		{"complete", large, large, "1.0 EiB / 1.0 EiB (100%)"},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			tr := share.Transfer{IP: "127.0.0.1", BytesSent: tt.sent, TotalBytes: tt.total}
-			view := ui.NewTester(func(c *ui.Context) { transferRow(c, tr) }, 500, 80)
-			bar, ok := view.AccessByRole(ui.RoleProgress, tr.IP+" 的下载进度")
-			if !ok || !view.HasText(tt.text) || (bar.Now == 1) != (tt.sent == tt.total) {
-				t.Fatalf("unexpected progress: %v, bar value %g", view.Texts(), bar.Now)
-			}
-		})
 	}
 }

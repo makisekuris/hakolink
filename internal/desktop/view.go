@@ -67,7 +67,10 @@ func filesByPath(saved []history.Summary, live []share.Share) []share.Share {
 	byPath := make(map[string]int, len(saved)+len(live))
 	for _, summary := range saved {
 		byPath[summary.File.Path] = len(rows)
-		rows = append(rows, share.Share{File: summary.File, Completed: summary.Completed, BytesSent: summary.BytesSent})
+		rows = append(rows, share.Share{
+			File: summary.File, HasRequests: summary.HasRequests, UsedRequests: summary.UsedRequests,
+			Completed: summary.Completed, BytesSent: summary.BytesSent,
+		})
 	}
 	for _, link := range live {
 		i, exists := byPath[link.Path]
@@ -79,9 +82,11 @@ func filesByPath(saved []history.Summary, live []share.Share) []share.Share {
 		row := &rows[i]
 		if !link.Revoked || (!hasShareLink(*row) && (row.Path == "" || link.File == row.File || link.SharedAt.After(row.SharedAt))) {
 			row.File, row.Source = link.File, link.Source
+			row.UsedRequests = link.UsedRequests
 			row.ID, row.LinkPath, row.Revoked = link.ID, link.LinkPath, link.Revoked
 		}
 		row.Active = append(row.Active, link.Active...)
+		row.HasRequests = row.HasRequests || link.HasRequests
 		// Saved totals already include every terminated request, including
 		// requests completed under a currently published link.
 		if i >= len(saved) {

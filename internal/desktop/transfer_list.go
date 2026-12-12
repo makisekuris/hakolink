@@ -46,6 +46,8 @@ func transferCard(c *ui.Context, active bool, summary, actions, details func()) 
 			ui.Column(c).Grow(1).MinWidth(0).Gap(4).Padding(0, 0, 2).Children(summary)
 			ui.Row(c).AlignItems(ui.Center).Gap(6).Shrink(0).Children(actions)
 		})
-		details()
+		if details != nil {
+			details()
+		}
 	})
 }

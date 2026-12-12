@@ -1,11 +1,8 @@
 package desktop
 
 import (
-	"fmt"
-
 	"github.com/egoist/mygo/ui"
 
-	"hakolink/internal/history"
 	"hakolink/internal/share"
 )
 
@@ -55,13 +52,12 @@ func (a *application) file(c *ui.Context, file share.Share) {
 				}
 			}).OnClick(func() { a.drawer = drawerState{path: file.Path, open: true} })
 		})
-		ui.Row(c).Wrap().GapX(12).GapY(3).FontSize(13).TextColor(t.TextMuted).FontFeatures("tnum").
-			Tooltip(fmt.Sprintf("文件大小 %d 字节，已结束的请求累计发送 %d 字节。分段下载按请求计数。", file.Size, file.BytesSent)).
-			Children(func() {
-				ui.Text(c, byteSize(uint64(file.Size)))
-				ui.Textf(c, "已完成 %d 次请求", file.Completed)
-				ui.Textf(c, "历史发送 %s", byteSize(file.BytesSent))
-			})
+		ui.Row(c).AlignItems(ui.Center).Gap(6).FontSize(13).TextColor(t.TextMuted).
+			FontFeatures("tnum").Children(func() {
+			ui.Text(c, byteSize(uint64(file.Size))).Shrink(0)
+			fileRequestStatus(c, file)
+			fileRestrictionTags(c, file)
+		})
 	}, func() {
 		transferShareButton(c.Key("share-links"), file.Name, sharing, func() {
 			a.links = linkDialog{open: true, path: file.LinkPath, title: file.Name, file: file.File}
@@ -71,13 +67,7 @@ func (a *application) file(c *ui.Context, file share.Share) {
 			buttonDestructive, a.picking).Description(file.Path).OnClick(func() {
 			a.removal = removeDialog{open: true, name: file.Name, path: file.Path}
 		})
-	}, func() {
-		var downloads []history.Download
-		if a.history != nil {
-			downloads = a.history.Downloads(file.Path)
-		}
-		fileRequests(c, file, downloads)
-	})
+	}, nil)
 }
 
 func (a *application) shareToggle(c *ui.Context, file share.Share, sharing bool) {

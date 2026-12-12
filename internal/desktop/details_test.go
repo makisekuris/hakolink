@@ -55,13 +55,9 @@ func TestArchivedFileDrawer(t *testing.T) {
 		t.Fatalf("offline file row: %v", view.Texts())
 	}
 	texts := view.Texts()
-	stopped, interrupted, completed := slices.Index(texts, "服务已停止"), slices.Index(texts, "已中断"), slices.Index(texts, "已完成")
-	if stopped < 0 || stopped >= interrupted || interrupted >= completed ||
-		!view.HasText("1.0 KiB / 3.0 KiB") || !view.HasText("1.5 KiB / 4.0 KiB") || !view.HasText("4.0 KiB / 4.0 KiB") {
-		t.Fatalf("missing inline request summaries or requests out of order: %v", texts)
-	}
-	if view.HasText("起始偏移 1024 字节") || view.HasText("阅读器") {
-		t.Fatalf("request entries show fields beyond the summary: %v", texts)
+	if !view.HasText("已请求") || slices.Contains(texts, "服务已停止") || slices.Contains(texts, "已中断") ||
+		view.HasText("1.0 KiB / 3.0 KiB") || view.HasText("1.5 KiB / 4.0 KiB") || view.HasText("4.0 KiB / 4.0 KiB") {
+		t.Fatalf("request history expanded the shared row: %v", texts)
 	}
 	click("查看 归档.pdf 的详情")
 	view.Advance(2 * time.Second)
@@ -171,35 +167,6 @@ func TestDrawerTextAlignment(t *testing.T) {
 	}
 }
 
-func TestInlineRequestsScrollWithFile(t *testing.T) {
-	store, err := history.Open("")
-	if err != nil {
-		t.Fatal(err)
-	}
-	file := history.File{Path: "/tmp/归档.zip", Name: "归档.zip", Size: 100}
-	for i := 1; i <= 20; i++ {
-		start := time.Unix(int64(i), 0)
-		attempt := history.Attempt{
-			StartedAt: start, EndedAt: start.Add(time.Second), Status: history.Interrupted,
-			BytesSent: uint64(i), TotalBytes: 100,
-		}
-		if err := store.Finish(store.Begin(file, attempt), file, attempt); err != nil {
-			t.Fatal(err)
-		}
-	}
-	a := &application{history: store}
-	view := ui.NewTester(a.view, 550, 420)
-	newest, ok := view.Find("20 B / 100 B")
-	if !ok || newest.Y+newest.H > 420 {
-		t.Fatalf("newest request is not initially visible: %v", newest)
-	}
-	view.Scroll(275, 300, 0, 1000)
-	oldest, ok := view.Find("1 B / 100 B")
-	if !ok || oldest.Y < 185 || oldest.Y+oldest.H > 420 {
-		t.Fatalf("oldest request is not visible after scrolling: %v", oldest)
-	}
-}
-
 func TestSamePathSharesAndLiveResume(t *testing.T) {
 	meta := history.File{Path: "/测试.dat", Name: "测试.dat", Size: 4096}
 	at := time.Now()
@@ -230,19 +197,5 @@ func TestSamePathSharesAndLiveResume(t *testing.T) {
 	}, 390, 350)
 	if !view.HasText("续传中") || !view.HasText("已传 2.5 KiB / 文件 4.0 KiB") {
 		t.Fatalf("resume does not include the first request's coverage: %v", view.Texts())
-	}
-	requestView := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() { fileRequests(c, draining, historyRows) })
-	}, 390, 350)
-	if !requestView.HasText("传输中（1）") || !requestView.HasText("已中断") {
-		t.Fatalf("resumed request or earlier attempt missing from file item: %v", requestView.Texts())
-	}
-	historyRows[0].Attempts = append(historyRows[0].Attempts, history.Attempt{
-		StartedAt: live.StartedAt, EndedAt: at.Add(time.Second), Status: history.Completed,
-		BytesSent: 3072, TotalBytes: 3072,
-	})
-	requestView.Frame()
-	if !requestView.HasText("已完成") || !requestView.HasText("3.0 KiB / 3.0 KiB") || requestView.HasText("传输中（1）") {
-		t.Fatalf("finished request still shows as active or is missing its final summary: %v", requestView.Texts())
 	}
 }

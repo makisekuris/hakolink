@@ -2,51 +2,46 @@ package desktop
 
 import (
 	"fmt"
-	"slices"
 
 	"github.com/egoist/mygo/ui"
 
 	"hakolink/internal/history"
 	"hakolink/internal/share"
-	"hakolink/internal/transferfmt"
 )
 
-func fileRequests(c *ui.Context, file share.Share, downloads []history.Download) {
+func fileRequestStatus(c *ui.Context, file share.Share) {
 	t := c.Theme()
-	active := file.Active
-	if len(active) > 0 && len(downloads) > 0 {
-		active = nil
-		for _, row := range connectionsFor(file, downloads) {
-			active = append(active, row.active...)
-		}
-	}
-	if len(active) > 0 {
-		ui.Column(c).Padding(9, 12).Gap(8).Radius(8).Background(t.SurfaceHover).Children(func() {
-			ui.Textf(c, "传输中（%d）", len(active)).FontSize(14).FontWeight(600)
-			for _, tr := range active {
-				transferRow(c, tr)
-			}
-		})
-	}
-	if len(downloads) == 0 {
+	status := ""
+	color := t.TextMuted
+	switch {
+	case len(file.Active) > 0:
+		status, color = "请求中", t.Accent
+	case file.HasRequests:
+		status = "已请求"
+	default:
 		return
 	}
+	ui.Text(c, status).Role(ui.RoleStatus).TextColor(color).FontWeight(600).Shrink(0)
+}
 
-	var attempts []history.Attempt
-	for _, download := range downloads {
-		attempts = append(attempts, download.Attempts...)
+func fileRestrictionTags(c *ui.Context, file share.Share) {
+	limits := file.Limits
+	if limits.MaxRequests > 0 {
+		remaining := limits.MaxRequests - file.UsedRequests
+		fileRestrictionTag(c, fmt.Sprintf("剩余%d/%d", remaining, limits.MaxRequests),
+			fmt.Sprintf("下载次数上限 %d 次，剩余 %d 次", limits.MaxRequests, remaining))
 	}
-	slices.SortStableFunc(attempts, func(a, b history.Attempt) int { return b.EndedAt.Compare(a.EndedAt) })
-	ui.Column(c).Padding(9, 12).Gap(5).Radius(8).Background(t.SurfaceHover).FontSize(14).Children(func() {
-		ui.Text(c, "请求记录").FontWeight(600).Role(ui.RoleHeading)
-		for _, attempt := range attempts {
-			ui.Row(c).Gap(10).Children(func() {
-				ui.Text(c, requestStatus(attempt.Status)).Grow(1)
-				ui.Textf(c, "%s / %s", byteSize(attempt.BytesSent), byteSize(attempt.TotalBytes)).
-					FontFeatures("tnum").Tooltip(fmt.Sprintf("已发送 %d 字节，共 %d 字节。", attempt.BytesSent, attempt.TotalBytes))
-			})
-		}
-	})
+	if limits.LifetimeHours > 0 {
+		label := fmt.Sprintf("%dh", limits.LifetimeHours)
+		fileRestrictionTag(c, label, fmt.Sprintf("有效期 %d 小时", limits.LifetimeHours))
+	}
+}
+
+func fileRestrictionTag(c *ui.Context, label, hint string) {
+	t := c.Theme()
+	ui.Text(c, label).SingleLine().TruncateMiddle().FontSize(12).FontWeight(600).
+		TextColor(t.Text).Padding(1, 6).Radius(5).Tooltip(hint).
+		Background(t.SurfacePressed).Border(1, t.Border).Shrink(1).MinWidth(0)
 }
 
 func requestStatus(status history.Status) string {
@@ -61,19 +56,4 @@ func requestStatus(status history.Status) string {
 		return "源文件已修改"
 	}
 	return string(status)
-}
-
-func transferRow(c *ui.Context, tr share.Transfer) {
-	t := c.Theme()
-	fraction, percent := transferfmt.Progress(tr.BytesSent, tr.TotalBytes)
-	detail := fmt.Sprintf("已发送 %d 字节，共 %d 字节。", tr.BytesSent, tr.TotalBytes)
-	ui.Column(c).Gap(4).Children(func() {
-		ui.Row(c).Gap(10).Children(func() {
-			ui.Text(c, tr.IP).FontSize(14).Font("monospace").Selectable().Shrink(0)
-			ui.Textf(c, "%s / %s (%d%%)", byteSize(tr.BytesSent), byteSize(tr.TotalBytes), percent).
-				Grow(1).SingleLine().FontSize(14).FontFeatures("tnum").Tooltip(detail)
-			ui.Text(c, tr.StartedAt.Local().Format("15:04:05 开始")).FontSize(14).TextColor(t.TextMuted).Shrink(0)
-		})
-		ui.Progress(c, fraction).Label(tr.IP + " 的下载进度").Description(detail)
-	})
 }

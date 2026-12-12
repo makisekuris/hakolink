@@ -51,8 +51,8 @@ func TestArchivedSourceWarningAndRecovery(t *testing.T) {
 	}
 	nextSourceUpdate(t, updates)()
 	v.Frame()
-	if _, ok := v.Access(warning); ok || !v.HasText("源文件已修改") || !v.HasText("2 B / 5 B") {
-		t.Fatalf("current file and past attempt: %v", v.Texts())
+	if _, ok := v.Access(warning); ok || !v.HasText("已请求") || v.HasText("源文件已修改") || v.HasText("2 B / 5 B") {
+		t.Fatalf("current file and past attempt expanded the shared row: %v", v.Texts())
 	}
 	click := func(name string) {
 		t.Helper()
@@ -83,7 +83,7 @@ func TestArchivedSourceWarningAndRecovery(t *testing.T) {
 			t.Fatalf("dark=%v: warning %+v, file name %+v, texts %v", theme.Dark, mark, name, v.Texts())
 		}
 	}
-	if _, ok := v.AccessByRole(ui.RoleButton, "从列表删除 "+file.Name); !ok || !v.HasText("源文件已修改") {
+	if _, ok := v.AccessByRole(ui.RoleButton, "从列表删除 "+file.Name); !ok || !v.HasText("已请求") || v.HasText("源文件已修改") {
 		t.Fatalf("missing archived actions or history: %v", v.Texts())
 	}
 	mark, _ := v.Access(warning)
@@ -173,7 +173,7 @@ func TestPausedLinkAndDrainingSourceStates(t *testing.T) {
 		mark, warned := v.AccessByRole(ui.RoleButton, "查看 "+meta.Name+" 的源文件问题")
 		_, hasCopy := v.AccessByRole(ui.RoleButton, "分享 / 复制 "+meta.Name+" 的链接")
 		if !ok || button.Disabled || !button.Checked || !warned || !strings.Contains(mark.Description, current.Source.Detail) ||
-			hasCopy || !v.HasText("已暂停") || !v.HasText(draining.Active[0].IP) {
+			hasCopy || !v.HasText("已暂停") || !v.HasText("请求中") || v.HasText(draining.Active[0].IP) {
 			t.Fatalf("paused link controls: %+v, %+v, %v", button, mark, v.Texts())
 		}
 	}
