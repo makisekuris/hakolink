@@ -19,6 +19,8 @@ const (
 	appName             = "HakoLink"
 	defaultWindowWidth  = 720
 	defaultWindowHeight = 520
+	minWindowWidth      = 600
+	minWindowHeight     = 420
 )
 
 // The UI thread owns these fields. Workers keep only the server and window

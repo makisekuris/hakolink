@@ -237,7 +237,7 @@ func TestRevokedFileKeepsActiveReaders(t *testing.T) {
 	}
 	checkProgress()
 	toggleName := "共享 " + file.Name
-	toggle, ok := view.AccessByRole(ui.RoleToggleButton, toggleName)
+	toggle, ok := view.AccessByRole(ui.RoleSwitch, toggleName)
 	if !ok || !toggle.Checked || toggle.Disabled || !view.HasText("共享中") {
 		t.Fatalf("published file toggle: %+v", toggle)
 	}
@@ -247,15 +247,24 @@ func TestRevokedFileKeepsActiveReaders(t *testing.T) {
 	title, hasTitle := view.AccessByRole(ui.RoleButton, "查看 "+file.Name+" 的详情")
 	if !ok || !named || !canRemove || !hasTitle || name.W < 54 || action.Bounds.X < name.X+name.W ||
 		toggle.Bounds.X < action.Bounds.X+action.Bounds.W || remove.Bounds.X < toggle.Bounds.X+toggle.Bounds.W ||
-		action.Bounds.W != smallButtonHeight || action.Bounds.H != action.Bounds.W || toggle.Bounds.H != action.Bounds.H ||
+		action.Bounds.W != smallButtonHeight || action.Bounds.H != action.Bounds.W ||
 		remove.Bounds.W != action.Bounds.W ||
 		remove.Bounds.H != action.Bounds.H || remove.Bounds.Y != action.Bounds.Y {
 		t.Fatalf("shared file actions have incorrect order or dimensions: %v, %v, %v, %v", name, toggle.Bounds, action.Bounds, remove.Bounds)
 	}
 	themes := []*ui.Theme{desktopTheme(ui.LightTheme()), desktopTheme(ui.DarkTheme())}
+	checkStatus := func(label string, ink ui.Color) {
+		t.Helper()
+		size, sized := view.Find(byteSize(uint64(file.Size)))
+		state, found := view.AccessByRole(ui.RoleStatus, label)
+		if !sized || !found || size.X+size.W+8 != state.Bounds.X || size.Y != state.Bounds.Y ||
+			state.Bounds.X+state.Bounds.W > action.Bounds.X || !containsInk(view, state.Bounds, ink) {
+			t.Fatalf("size %v and status %q at %v should share a baseline before the controls", size, label, state.Bounds)
+		}
+	}
 	for _, theme := range themes {
 		view.SetDark(theme.Dark)
-		assertTransferButtonColors(t, view, toggle.Bounds, buttonColors(theme, buttonSuccess))
+		checkStatus("共享中", buttonColors(theme, buttonSuccess).ink)
 		assertTransferButtonColors(t, view, action.Bounds, buttonColors(theme, buttonOutline))
 		assertTransferButtonColors(t, view, remove.Bounds, buttonColors(theme, buttonDestructive))
 	}
@@ -282,13 +291,13 @@ func TestRevokedFileKeepsActiveReaders(t *testing.T) {
 	file.Revoked = true
 	view.Frame()
 	checkProgress()
-	off, ok := view.AccessByRole(ui.RoleToggleButton, toggleName)
+	off, ok := view.AccessByRole(ui.RoleSwitch, toggleName)
 	if !ok || off.Checked || off.Disabled || !view.HasText("未共享") || view.HasText("共享中") || off.Bounds != toggle.Bounds {
 		t.Fatalf("revoked file toggle: %+v, previously %+v", off, toggle)
 	}
 	for _, theme := range themes {
 		view.SetDark(theme.Dark)
-		assertTransferButtonColors(t, view, off.Bounds, buttonColors(theme, buttonSecondary))
+		checkStatus("未共享", theme.TextMuted)
 	}
 	texts := view.Texts()
 	_, hasCopy := view.AccessByRole(ui.RoleButton, action.Name)

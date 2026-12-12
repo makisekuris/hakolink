@@ -49,7 +49,7 @@ func TestArchivedFileDrawer(t *testing.T) {
 		}
 		view.Advance(time.Second)
 	}
-	toggle, ok := view.AccessByRole(ui.RoleToggleButton, "共享 "+meta.Name)
+	toggle, ok := view.AccessByRole(ui.RoleSwitch, "共享 "+meta.Name)
 	_, hasCopyLink := view.AccessByRole(ui.RoleButton, "分享 / 复制 "+meta.Name+" 的链接")
 	if !ok || !toggle.Disabled || toggle.Checked || !view.HasText("未共享") || hasCopyLink {
 		t.Fatalf("offline file row: %v", view.Texts())

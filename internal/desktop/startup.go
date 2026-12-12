@@ -53,8 +53,8 @@ func Run(addresses func() ([]lan.Address, error)) error {
 			TitleBarStyle:   mygo.TitleBarHidden,
 			Width:           defaultWindowWidth,
 			Height:          defaultWindowHeight,
-			MinWidth:        550,
-			MinHeight:       420,
+			MinWidth:        minWindowWidth,
+			MinHeight:       minWindowHeight,
 			BackgroundColor: "light-dark(" + lightBackground + ", " + darkBackground + ")",
 			Content:         ui.View(a.view),
 		})

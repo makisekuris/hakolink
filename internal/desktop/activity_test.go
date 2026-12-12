@@ -51,12 +51,12 @@ func TestTransferTabKeyboardAndMinimumLayout(t *testing.T) {
 	a := &application{server: &share.Server{}}
 	v := ui.NewTester(func(c *ui.Context) {
 		ui.Column(c).Fill().Padding(18, 24).Children(func() { a.transferTabs(c, files) })
-	}, 550, 420)
+	}, minWindowWidth, minWindowHeight)
 	sharing, okShare := v.AccessByRole(ui.RoleTab, "共享文件")
 	inbox, okInbox := v.AccessByRole(ui.RoleTab, "接收文件")
 	if !okShare || !okInbox || !sharing.Focusable || !inbox.Focusable || !sharing.Selected ||
 		sharing.Description != "1 个文件可下载，1 个连接正在下载" || inbox.Description != "链接未开启" ||
-		sharing.Bounds.X+sharing.Bounds.W > inbox.Bounds.X || inbox.Bounds.X+inbox.Bounds.W > 550 {
+		sharing.Bounds.X+sharing.Bounds.W > inbox.Bounds.X || inbox.Bounds.X+inbox.Bounds.W > minWindowWidth {
 		t.Fatalf("minimum-size tab bar: %+v, %+v", sharing, inbox)
 	}
 	if err := v.Click("共享文件"); err != nil {
@@ -88,8 +88,10 @@ func TestTransferPanelActionsAtMinimumSize(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := &application{history: store, server: &share.Server{}, receive: receiveControls{directory: t.TempDir()}}
-	v := ui.NewTester(a.view, 550, 420)
-	panels := []struct{ name, action, hint, list string }{
+	v := ui.NewTester(a.view, minWindowWidth, minWindowHeight)
+	panels := []struct {
+		name, action, hint, list string
+	}{
 		{"共享文件", "添加共享", "将文件拖到这里", "共享文件列表"},
 		{"接收文件", "添加接收链接", "暂无接收会话", "接收会话"},
 	}
@@ -126,7 +128,7 @@ func TestTransferPanelActionsAtMinimumSize(t *testing.T) {
 			}
 			bar, foundBar := v.AccessByRole(ui.RoleToolbar, p.name+"操作")
 			list, foundList := v.AccessByRole(ui.RoleList, p.list)
-			if !foundBar || !foundList || !bar.Horizontal || b.X != list.Bounds.X ||
+			if !foundBar || !foundList || !bar.Horizontal || b.X != list.Bounds.X+transferListInset ||
 				b.Y < bar.Bounds.Y || b.Y+b.H > bar.Bounds.Y+bar.Bounds.H ||
 				bar.Bounds.Y+bar.Bounds.H > list.Bounds.Y || list.Bounds.H <= 0 {
 				t.Fatalf("%s populated panel: button %v, toolbar %v, list %v", p.name, b, bar, list)
@@ -154,12 +156,11 @@ func TestTransferCardSummaryInsetsAtMinimumSize(t *testing.T) {
 	inbox := share.ReceiveSession{Status: share.ReceiveOpen, MaxBytes: 1024}
 	tests := []struct {
 		title, subtitle, toggle, share string
-		role                           ui.Role
 		draw                           func(*ui.Context)
 	}{
-		{file.Name, "1.0 KiB", "共享 " + file.Name, "分享 / 复制 " + file.Name + " 的链接", ui.RoleToggleButton,
+		{file.Name, "1.0 KiB", "共享 " + file.Name, "分享 / 复制 " + file.Name + " 的链接",
 			func(c *ui.Context) { a.file(c, file) }},
-		{"接收会话 1", "不失效", "接收会话 1 · 接收链接", "分享 / 复制 接收会话 1 的链接", ui.RoleSwitch,
+		{"接收会话 1", "不失效", "接收会话 1 · 接收链接", "分享 / 复制 接收会话 1 的链接",
 			func(c *ui.Context) { a.receiveSessionCard(c, inbox, 1, true) }},
 	}
 	for _, tt := range tests {
@@ -169,11 +170,11 @@ func TestTransferCardSummaryInsetsAtMinimumSize(t *testing.T) {
 				ui.Column(c).Fill().Padding(20, 24).Children(func() {
 					ui.Column(c).Role(ui.RoleGroup).Label(cardLabel).Children(func() { tt.draw(c) })
 				})
-			}, 550, 420)
+			}, minWindowWidth, minWindowHeight)
 			card, hasCard := view.AccessByRole(ui.RoleGroup, cardLabel)
 			title, hasTitle := view.Find(tt.title)
 			subtitle, hasSubtitle := view.Find(tt.subtitle)
-			toggle, hasToggle := view.AccessByRole(tt.role, tt.toggle)
+			toggle, hasToggle := view.AccessByRole(ui.RoleSwitch, tt.toggle)
 			share, hasShare := view.AccessByRole(ui.RoleButton, tt.share)
 			if !hasCard || !hasTitle || !hasSubtitle || !hasToggle || !hasShare {
 				t.Fatalf("missing card content: %v", view.Texts())
@@ -184,7 +185,6 @@ func TestTransferCardSummaryInsetsAtMinimumSize(t *testing.T) {
 			}
 			cardCenter := card.Bounds.Y + card.Bounds.H/2
 			if share.Bounds.W != 32 || share.Bounds.H != 32 || toggle.Bounds.H <= 0 ||
-				(tt.role == ui.RoleToggleButton && toggle.Bounds.H != 32) ||
 				math.Abs(float64(share.Bounds.Y+share.Bounds.H/2-cardCenter)) > .5 ||
 				math.Abs(float64(toggle.Bounds.Y+toggle.Bounds.H/2-cardCenter)) > .5 ||
 				share.Bounds.X+share.Bounds.W > toggle.Bounds.X {

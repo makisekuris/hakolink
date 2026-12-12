@@ -46,7 +46,7 @@ func TestArchivedSourceWarningAndRecovery(t *testing.T) {
 	v := ui.NewTester(a.view, 550, 420)
 	toggle := "共享 " + file.Name
 	warning := "查看 " + file.Name + " 的源文件问题"
-	if button, ok := v.AccessByRole(ui.RoleToggleButton, toggle); !ok || !button.Disabled || !v.HasText("检查中") {
+	if button, ok := v.AccessByRole(ui.RoleSwitch, toggle); !ok || !button.Disabled || !v.HasText("检查中") {
 		t.Fatalf("initial archive state: %+v, %v", button, v.Texts())
 	}
 	nextSourceUpdate(t, updates)()
@@ -120,7 +120,7 @@ func TestArchivedSourceWarningAndRecovery(t *testing.T) {
 		t.Fatal("restoring the saved file left a warning")
 	}
 	_, hasCopy := v.AccessByRole(ui.RoleButton, "分享 / 复制 "+file.Name+" 的链接")
-	if b, ok := v.AccessByRole(ui.RoleToggleButton, toggle); !ok || b.Disabled || b.Checked || hasCopy {
+	if b, ok := v.AccessByRole(ui.RoleSwitch, toggle); !ok || b.Disabled || b.Checked || hasCopy {
 		t.Fatalf("restoring a source should allow a new share: %+v", b)
 	}
 }
@@ -169,7 +169,7 @@ func TestPausedLinkAndDrainingSourceStates(t *testing.T) {
 		}
 		a := &application{server: &share.Server{}}
 		v := ui.NewTester(func(c *ui.Context) { a.file(c, rows[0]) }, 550, 200)
-		button, ok := v.AccessByRole(ui.RoleToggleButton, "共享 "+meta.Name)
+		button, ok := v.AccessByRole(ui.RoleSwitch, "共享 "+meta.Name)
 		mark, warned := v.AccessByRole(ui.RoleButton, "查看 "+meta.Name+" 的源文件问题")
 		_, hasCopy := v.AccessByRole(ui.RoleButton, "分享 / 复制 "+meta.Name+" 的链接")
 		if !ok || button.Disabled || !button.Checked || !warned || !strings.Contains(mark.Description, current.Source.Detail) ||

@@ -15,20 +15,6 @@ var trashIcon = ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" fill="none" str
 	<path d="M3 6h18M9 6V3h6v3M5 6l1 14h12l1-14M10 10v6m4-6v6"/>
 </svg>`))
 
-func linkStatusButton(c *ui.Context, label string, active, checked, disabled bool) ui.Element {
-	variant := buttonSecondary
-	if active {
-		variant = buttonSuccess
-	}
-	// Keep the width constant across states, while allowing the OS text scale.
-	scale := max(1, c.Preferences().TextScale)
-	return desktopButtonBase(c, variant, disabled).Width(72 * scale).Radius(transferButtonRadius).
-		FontSize((buttonFontSize + 2) * scale).Bold().
-		Role(ui.RoleToggleButton).Checked(checked).DimDisabled(false).Children(func() {
-		ui.Text(c, label).SingleLine()
-	})
-}
-
 func transferLinkSwitch(c *ui.Context, value *bool, active, disabled bool, label, hint string) ui.Element {
 	t := c.Theme()
 	track := t.Border.Mix(t.Text, .45)

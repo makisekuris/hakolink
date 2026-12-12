@@ -36,8 +36,8 @@ func (a *application) fileQueue(c *ui.Context, files []share.Share) {
 
 func (a *application) file(c *ui.Context, file share.Share) {
 	t := c.Theme()
-	sharing := published(file)
-	transferCard(c, len(file.Active) > 0, func() {
+	link := a.fileLinkControl(file)
+	transferCard(c, link.available || len(file.Active) > 0, func() {
 		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
 			if reason := sourceReason(file.Source); reason != "" {
 				a.sourceProblemButton(c, file, reason)
@@ -52,17 +52,26 @@ func (a *application) file(c *ui.Context, file share.Share) {
 				}
 			}).OnClick(func() { a.drawer = drawerState{path: file.Path, open: true} })
 		})
-		ui.Row(c).AlignItems(ui.Center).Gap(6).FontSize(13).TextColor(t.TextMuted).
+		ui.Row(c).AlignItems(ui.Baseline).Gap(6).FontSize(13).TextColor(t.TextMuted).
 			FontFeatures("tnum").Children(func() {
-			ui.Text(c, byteSize(uint64(file.Size))).Shrink(0)
+			transferSummaryStatus(c, byteSize(uint64(file.Size)), "", link.status, link.available)
 			fileRequestStatus(c, file)
 			fileRestrictionTags(c, file)
 		})
 	}, func() {
-		transferShareButton(c.Key("share-links"), file.Name, sharing, func() {
+		transferShareButton(c.Key("share-links"), file.Name, link.available, func() {
 			a.links = linkDialog{open: true, path: file.LinkPath, title: file.Name, file: file.File}
 		})
-		a.shareToggle(c, file, sharing)
+		transferLinkSwitch(c.Key("share-toggle"), &link.open, link.available, link.disabled, "共享 "+file.Name, link.hint).OnChange(func() {
+			if !link.open {
+				a.server.Revoke(file.ID)
+				return
+			}
+			server := a.server
+			a.publishShare(c.Services().Invalidate, func() (share.Share, error) {
+				return server.ShareSaved(file.File)
+			})
+		})
 		transferIconButton(c.Key("remove"), trashIcon, "从列表删除 "+file.Name, "从列表删除",
 			buttonDestructive, a.picking).Description(file.Path).OnClick(func() {
 			a.removal = removeDialog{open: true, name: file.Name, path: file.Path}
@@ -70,8 +79,14 @@ func (a *application) file(c *ui.Context, file share.Share) {
 	}, nil)
 }
 
-func (a *application) shareToggle(c *ui.Context, file share.Share, sharing bool) {
+type fileLinkControl struct {
+	open, available, disabled bool
+	status, hint              string
+}
+
+func (a *application) fileLinkControl(file share.Share) fileLinkControl {
 	open := hasShareLink(file)
+	sharing := published(file)
 	ready := file.Source.Kind == share.SourceOK || (a.sources == nil && file.Source.Kind == share.SourceUnchecked)
 	label, hint := "未共享", "开启共享并生成下载链接"
 	if sharing {
@@ -85,17 +100,8 @@ func (a *application) shareToggle(c *ui.Context, file share.Share, sharing bool)
 	} else if a.server == nil {
 		hint = "启动服务后可开启共享"
 	}
-	disabled := a.server == nil || (!open && (!ready || a.picking))
-	toggle := linkStatusButton(c.Key("share-toggle"), label, sharing, open, disabled).
-		Label("共享 " + file.Name).Description(hint).Tooltip(hint)
-	toggle.OnClick(func() {
-		if open {
-			a.server.Revoke(file.ID)
-		} else {
-			server := a.server
-			a.publishShare(c.Services().Invalidate, func() (share.Share, error) {
-				return server.ShareSaved(file.File)
-			})
-		}
-	})
+	return fileLinkControl{
+		open: open, available: sharing, disabled: a.server == nil || (!open && (!ready || a.picking)),
+		status: label, hint: hint,
+	}
 }

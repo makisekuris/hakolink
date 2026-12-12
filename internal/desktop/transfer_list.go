@@ -2,6 +2,11 @@ package desktop
 
 import "github.com/egoist/mygo/ui"
 
+const (
+	transferCardRadius = 10
+	transferListInset  = 6 // Space for the halo outside the card border.
+)
+
 type transferListOptions struct {
 	label, toolbarLabel, emptyHint string
 	addLabel, addTooltip           string
@@ -23,8 +28,8 @@ func transferList(c *ui.Context, state *ui.ListState, count int, options transfe
 		})
 		return
 	}
-	ui.Toolbar(c, add).Label(options.toolbarLabel).Orientation(ui.Horizontal).Padding(0).Shrink(0)
-	ui.List(c.Key("transfer-list"), state, count, row).Grow(1).Gap(8).Label(options.label)
+	ui.Toolbar(c, add).Label(options.toolbarLabel).Orientation(ui.Horizontal).Padding(0, transferListInset).Shrink(0)
+	ui.List(c.Key("transfer-list"), state, count, row).Grow(1).Gap(8).Padding(transferListInset).Label(options.label)
 }
 
 func transferSummaryStatus(c *ui.Context, summary, hint, status string, active bool) {
@@ -42,13 +47,12 @@ func transferSummaryStatus(c *ui.Context, summary, hint, status string, active b
 	})
 }
 
-func transferCard(c *ui.Context, active bool, summary, actions, details func()) {
+func transferCard(c *ui.Context, showGlow bool, summary, actions, details func()) {
 	t := c.Theme()
 	border := t.Border
-	card := ui.Column(c).Gap(7).Padding(11, 14).Radius(10).Background(cardBackground(t))
-	if active {
-		border = border.Mix(t.Accent, .45)
-		activityLine(c, card)
+	card := ui.Column(c).Gap(7).Padding(11, 14).Radius(transferCardRadius).Background(cardBackground(t))
+	if showGlow {
+		transferActivityGlow(card, t)
 	}
 	if card.Hovered() {
 		border = border.Mix(t.Text, .14)
