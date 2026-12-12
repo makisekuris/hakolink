@@ -34,8 +34,8 @@ func TestBrandHeadingAtMinimumSize(t *testing.T) {
 			t.Fatalf("dark=%v: missing theme-matched brand artwork in heading %+v", dark, heading)
 		}
 		failed, ok := view.AccessByRole(ui.RoleStatus, "启动失败")
-		if !ok || !containsInk(view, failed.Bounds, theme.SurfacePressed) {
-			t.Fatalf("dark=%v: failed listener should have a gray badge: %+v", dark, failed)
+		if !ok || !containsInk(view, failed.Bounds, theme.TextMuted) {
+			t.Fatalf("dark=%v: failed listener text missing: %+v", dark, failed)
 		}
 		right := heading.Bounds.X + heading.Bounds.W
 		for _, name := range []string{"启动失败", "重试", "设置"} {
@@ -61,9 +61,8 @@ func TestListenerHeaderLayoutAtMinimumSize(t *testing.T) {
 	for _, theme := range []*ui.Theme{desktopTheme(ui.LightTheme()), desktopTheme(ui.DarkTheme())} {
 		view.SetDark(theme.Dark)
 		status, ok := view.AccessByRole(ui.RoleStatus, "Listen on: 0")
-		colors := buttonColors(theme, buttonSuccess)
-		if !ok || !containsInk(view, status.Bounds, colors.fill) || !containsInk(view, status.Bounds, colors.ink) {
-			t.Fatalf("dark=%v: listener badge should use the success fill and text colors: %+v", theme.Dark, status)
+		if !ok || !containsInk(view, status.Bounds, theme.Background) || !containsInk(view, status.Bounds, theme.TextMuted) {
+			t.Fatalf("dark=%v: expected plain listener text: %+v", theme.Dark, status)
 		}
 		divider, ok := view.AccessByRole(ui.RoleSeparator, "")
 		if !ok || !containsInk(view, divider.Bounds, theme.Border) {
@@ -96,7 +95,9 @@ func TestListenerHeaderLayoutAtMinimumSize(t *testing.T) {
 		if brand.X != 32 || button.X+button.W != 550-32 || min(brand.Y, version.Y, listener.Y, button.Y) < bar.Bottom ||
 			listener.X <= version.X+version.W || math.Abs(float64(versionGap-10)) > .5 ||
 			math.Abs(float64(noteGap-10)) > .5 || math.Abs(float64(settingsGap-10)) > .5 ||
-			math.Abs(float64(listenerCenter-settingsCenter)) > .5 {
+			math.Abs(float64(listenerCenter-settingsCenter)) > .5 ||
+			math.Abs(float64(brand.Y+brand.H/2-settingsCenter)) > .5 ||
+			math.Abs(float64(version.Y-listener.Y)) > .5 || math.Abs(float64(version.H-listener.H)) > .5 {
 			t.Fatalf("title bar %+v: heading %v, version %v, listener %v, network note %v, settings %v", bar, brand, version, listener, note, button)
 		}
 		line := divider.Bounds
@@ -112,6 +113,56 @@ func TestListenerHeaderLayoutAtMinimumSize(t *testing.T) {
 	view.Key(0, ui.KeyEnter)
 	if !a.settingsOpen {
 		t.Fatal("the settings button did not open the dialog with Enter")
+	}
+}
+
+func TestMainWindowReleaseBadge(t *testing.T) {
+	const label = "可更新 v0.1.0-alpha.2"
+	const releaseURL = buildinfo.RepositoryURL + "/releases/tag/v0.1.0-alpha.2"
+	a := &application{server: &share.Server{}, networkIssue: errors.New("interface unavailable")}
+	view := ui.NewTester(a.view, 550, 420)
+	for _, status := range []releaseStatus{{checking: true}, {}, {err: errors.New("offline")}} {
+		a.release = status
+		view.Frame()
+		if view.HasText("可更新") {
+			t.Fatalf("unexpected update badge: %v", view.Texts())
+		}
+	}
+
+	a.release = releaseStatus{update: buildinfo.Update{Version: "v0.1.0-alpha.2", URL: releaseURL}}
+	for _, theme := range []*ui.Theme{desktopTheme(ui.LightTheme()), desktopTheme(ui.DarkTheme())} {
+		view.SetDark(theme.Dark)
+		version, hasVersion := view.Find("v" + buildinfo.Version())
+		badge, hasBadge := view.AccessByRole(ui.RoleButton, label)
+		listener, hasListener := view.AccessByRole(ui.RoleStatus, "Listen on: 0")
+		settings, hasSettings := view.AccessByRole(ui.RoleButton, "设置")
+		_, hasTooltip := view.AccessByRole(ui.RoleTooltip, "")
+		if !hasVersion || !hasBadge || !hasListener || !hasSettings || !badge.Focusable ||
+			!slices.Contains(view.Texts(), "可更新") || hasTooltip ||
+			badge.Bounds.X < version.X+version.W || badge.Bounds.X+badge.Bounds.W > listener.Bounds.X ||
+			settings.Bounds.X+settings.Bounds.W > 550-32 ||
+			math.Abs(float64(badge.Bounds.Y+badge.Bounds.H/2-settings.Bounds.Y-settings.Bounds.H/2)) > .5 ||
+			math.Abs(float64(version.Y-listener.Bounds.Y)) > .5 {
+			t.Fatalf("dark=%v: header version %v, update %v, listener %v, settings %v", theme.Dark, version, badge.Bounds, listener.Bounds, settings.Bounds)
+		}
+		assertTransferButtonColors(t, view, badge.Bounds, buttonColors(theme, buttonOutline))
+		if !containsInk(view, badge.Bounds, theme.Warning) {
+			t.Fatalf("dark=%v: missing amber update shield", theme.Dark)
+		}
+	}
+
+	badge, _ := view.AccessByRole(ui.RoleButton, label)
+	x, y := badge.Bounds.X+badge.Bounds.W/2, badge.Bounds.Y+badge.Bounds.H/2
+	view.Move(x, y)
+	view.Advance(time.Second)
+	if _, ok := view.AccessByRole(ui.RoleTooltip, label); !ok {
+		t.Fatalf("missing full release version on hover: %v", view.Texts())
+	}
+	view.Press(x, y)
+	view.Release(x, y)
+	view.Key(0, ui.KeyEnter)
+	if urls := view.OpenedURLs(); !slices.Equal(urls, []string{releaseURL, releaseURL}) {
+		t.Fatalf("mouse and keyboard activation opened %v", urls)
 	}
 }
 
@@ -160,7 +211,7 @@ func TestSettingsAtMinimumSize(t *testing.T) {
 	}
 	click("保存设置")
 	stopped, ok := view.AccessByRole(ui.RoleStatus, "网络服务未启动")
-	if a.settingsOpen || a.server != nil || !ok || !containsInk(view, stopped.Bounds, desktopTheme(ui.LightTheme()).SurfacePressed) {
+	if a.settingsOpen || a.server != nil || !ok || !containsInk(view, stopped.Bounds, desktopTheme(ui.LightTheme()).TextMuted) {
 		t.Fatalf("unchanged settings affected the service: %v", view.Texts())
 	}
 }

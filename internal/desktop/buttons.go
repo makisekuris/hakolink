@@ -11,6 +11,7 @@ type buttonVariant uint8
 
 const (
 	buttonPrimary buttonVariant = iota
+	buttonTransferAdd
 	buttonOutline
 	buttonSecondary
 	buttonSuccess
@@ -26,6 +27,15 @@ func buttonColors(t *ui.Theme, variant buttonVariant) buttonPalette {
 	switch variant {
 	case buttonPrimary:
 		return buttonPalette{fill: t.Accent, hover: t.AccentHover, pressed: t.AccentPressed, ink: t.AccentText}
+	case buttonTransferAdd:
+		if t.Dark {
+			return buttonPalette{
+				fill: ui.Hex("#c4875c"), hover: ui.Hex("#d59a6e"), pressed: ui.Hex("#dfac87"), ink: ui.Hex("#171717"),
+			}
+		}
+		return buttonPalette{
+			fill: ui.Hex("#9f6844"), hover: ui.Hex("#895739"), pressed: ui.Hex("#76492f"), ink: ui.Hex("#ffffff"),
+		}
 	case buttonOutline:
 		return buttonPalette{
 			fill: cardBackground(t), hover: t.SurfaceHover, pressed: t.SurfacePressed, ink: t.Text, border: t.Border,

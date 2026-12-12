@@ -16,7 +16,7 @@ type transferListOptions struct {
 
 func transferList(c *ui.Context, state *ui.ListState, count int, options transferListOptions, row func(int)) {
 	add := func() {
-		button := desktopButton(c, options.addLabel, buttonPrimary, options.addDisabled).OnClick(options.onAdd)
+		button := desktopButton(c, options.addLabel, buttonTransferAdd, options.addDisabled).OnClick(options.onAdd)
 		if options.addTooltip != "" {
 			button.Tooltip(options.addTooltip)
 		}

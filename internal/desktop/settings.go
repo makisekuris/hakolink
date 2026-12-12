@@ -39,7 +39,6 @@ func (a *application) loadPreferences() {
 func (a *application) openSettings() {
 	a.form = settingsForm{port: strconv.Itoa(int(a.preferredPort)), directory: a.receive.directory}
 	a.settingsOpen = true
-	a.checkRelease()
 }
 
 func (a *application) saveSettings() bool {

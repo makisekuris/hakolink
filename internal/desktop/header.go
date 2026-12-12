@@ -24,12 +24,10 @@ const (
 
 func (a *application) windowHeader(c *ui.Context) ui.Element {
 	t := c.Theme()
-	state, background, ink := "网络服务未启动", t.SurfacePressed, t.Text
+	state := "网络服务未启动"
 	var networkNote string
 	if a.server != nil {
 		state = fmt.Sprintf("Listen on: %d", a.server.Port())
-		colors := buttonColors(t, buttonSuccess)
-		background, ink = colors.fill, colors.ink
 		addresses := a.server.Addresses()
 		if len(addresses) == 1 && addresses[0].Prefix.Addr().IsLoopback() {
 			networkNote = "(仅本机)"
@@ -45,15 +43,17 @@ func (a *application) windowHeader(c *ui.Context) ui.Element {
 	top := max(18, c.TitleBar().Bottom+4)
 	var logo ui.Element
 	ui.Column(c).Shrink(0).Padding(top, 32, 0).Gap(18).DragWindow().Children(func() {
-		ui.Row(c).AlignItems(ui.End).Gap(10).Children(func() {
+		ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
 			logo = ui.Image(c, brandLockup(t)).Width(144).Padding(headerLogoPaddingY, headerLogoPaddingX).
 				Role(ui.RoleHeading).Label(appName)
-			ui.Text(c, "v"+buildinfo.Version()).SingleLine().FontSize(13).TextColor(t.TextMuted).Padding(3, 0)
+			ui.Text(c, "v"+buildinfo.Version()).SingleLine().FontSize(13).TextColor(t.TextMuted)
+			if a.release.update.Version != "" {
+				a.releaseBadge(c, true)
+			}
 			ui.Row(c).MarginStart(ui.Auto).AlignItems(ui.Center).Gap(10).Children(func() {
-				ui.Text(c, state).SingleLine().FontSize(13).FontWeight(600).TextColor(ink).
-					Padding(3, 8).Radius(12).Background(background).Role(ui.RoleStatus)
+				ui.Text(c, state).SingleLine().FontSize(13).TextColor(t.TextMuted).Role(ui.RoleStatus)
 				if networkNote != "" {
-					ui.Text(c, networkNote).SingleLine().FontSize(13).TextColor(t.TextMuted).Padding(3, 0)
+					ui.Text(c, networkNote).SingleLine().FontSize(13).TextColor(t.TextMuted)
 				}
 				if a.startErr != nil && desktopButton(c, "重试", buttonOutline, false).Clicked() {
 					a.start(c.Services().Invalidate)

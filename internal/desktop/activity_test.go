@@ -95,6 +95,17 @@ func TestTransferPanelActionsAtMinimumSize(t *testing.T) {
 		{"共享文件", "添加共享", "将文件拖到这里", "共享文件列表"},
 		{"接收文件", "添加接收链接", "暂无接收会话", "接收会话"},
 	}
+	palettes := []struct {
+		dark   bool
+		colors buttonPalette
+	}{
+		{false, buttonPalette{
+			fill: ui.Hex("#9f6844"), hover: ui.Hex("#895739"), pressed: ui.Hex("#76492f"), ink: ui.Hex("#ffffff"),
+		}},
+		{true, buttonPalette{
+			fill: ui.Hex("#c4875c"), hover: ui.Hex("#d59a6e"), pressed: ui.Hex("#dfac87"), ink: ui.Hex("#171717"),
+		}},
+	}
 	for _, populated := range []bool{false, true} {
 		if populated {
 			if err := store.RecordShare(history.File{Path: "/one", Name: "one"}); err != nil {
@@ -116,7 +127,18 @@ func TestTransferPanelActionsAtMinimumSize(t *testing.T) {
 				t.Fatalf("%s action after Tab, populated=%t: %+v", p.name, populated, button)
 			}
 			b := button.Bounds
-			assertTransferButtonColors(t, v, b, buttonColors(desktopTheme(ui.LightTheme()), buttonPrimary))
+			for _, palette := range palettes {
+				v.SetDark(palette.dark)
+				colors := palette.colors
+				assertTransferButtonColors(t, v, b, colors)
+				x, y := b.X+b.W/2, b.Y+b.H/2
+				v.Move(x, y)
+				assertTransferButtonColors(t, v, b, buttonPalette{fill: colors.hover, ink: colors.ink})
+				v.Press(x, y)
+				assertTransferButtonColors(t, v, b, buttonPalette{fill: colors.pressed, ink: colors.ink})
+				v.CancelPress()
+				v.Move(0, 0)
+			}
 			if !populated {
 				hint, ok := v.Find(p.hint)
 				panel, found := v.AccessByRole(ui.RoleTabPanel, p.name)

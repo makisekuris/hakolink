@@ -62,6 +62,7 @@ type application struct {
 
 func (a *application) windowReady(invalidate func()) {
 	if a.window != nil {
+		a.checkRelease()
 		a.sources = &archiveSources{update: a.window.Update, visible: true, next: time.Now().Add(archiveCheckInterval)}
 		a.sources.merge(filesByPath(a.history.Files(), nil))
 		a.sources.refresh()
