@@ -18,6 +18,7 @@ type receiveControls struct {
 	notifications        bool
 	notificationIssue    string
 	form                 receiveForm
+	rates                receiveRates
 	list                 ui.ListState
 	previous             []receiveRow   // Sessions from stopped servers, newest first.
 	currentNumbers       map[string]int // A path can be reused after the server restarts.

@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"cmp"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -12,6 +13,11 @@ func (a *application) transferTabs(c *ui.Context, files []share.Share) {
 	var inbox []share.ReceiveSession
 	if a.server != nil {
 		inbox = a.server.ReceiveSnapshot()
+	}
+	now := time.Now()
+	a.receive.rates.sample(a.server, inbox, now)
+	if next := a.receive.rates.next; !next.IsZero() {
+		c.After(next.Sub(now))
 	}
 	states := transferTabStates(files, inbox)
 	ui.Column(c).Grow(1).Gap(10).Children(func() {

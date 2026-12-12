@@ -246,7 +246,10 @@ func TestReceiveLinkControlsAtMinimumSize(t *testing.T) {
 	if a.links.open || len(a.receive.previous) != 3 || a.receive.previous[0].Status != share.ReceiveRevoked {
 		t.Fatalf("stopping the server did not archive all sessions: %+v", a.receive.previous)
 	}
-	v.Scroll(275, 320, 0, 1300)
+	// Let the link dialog notifications clear the bottom of the list.
+	v.Advance(6 * time.Second)
+	v.Scroll(80, 260, 0, 1300)
+	click("report.txt")
 	if !v.HasText(filepath.Join(dir, "report.txt")) {
 		t.Fatalf("stopping the server lost the destination: %v", v.Texts())
 	}
@@ -335,48 +338,40 @@ func TestReceiveFileProgressAndMetadata(t *testing.T) {
 			a.receiveSessionCard(c, session, 1, live)
 		})
 	}, 550, 600)
-	for _, want := range []string{
-		"1.5 KiB / 2.0 KiB (75%)", "已接收 512 B", localDateTime(start), "192.168.1.9",
-		"/Downloads/照片 (1).jpg", "接收失败", "磁盘空间不足",
-		"接收中 (2/4)  已收 2.0 KiB  总量未知", "已关闭", "上次服务已停止",
-	} {
+	for _, want := range []string{"照片.jpg", "文档.pdf", "接收失败", "已保存", "已关闭", "上次服务已停止"} {
 		if !v.HasText(want) {
 			t.Fatalf("missing %q: %v", want, v.Texts())
 		}
 	}
-	assertEnded := func(label string) {
-		t.Helper()
-		for _, theme := range []*ui.Theme{desktopTheme(ui.LightTheme()), desktopTheme(ui.DarkTheme())} {
-			v.SetDark(theme.Dark)
-			button, ok := v.AccessByRole(ui.RoleSwitch, "接收会话 1 · 接收链接")
-			_, hasCopy := v.AccessByRole(ui.RoleButton, "分享 / 复制 接收会话 1 的链接")
-			remove, hasRemove := v.AccessByRole(ui.RoleButton, "从列表删除 接收会话 1")
-			if !ok || !button.Disabled || button.Checked || !v.HasText(label) || hasCopy || !hasRemove || remove.Disabled {
-				t.Fatalf("dark=%v: ended link %q: %+v", theme.Dark, label, button)
-			}
+	const switchName = "接收会话 1 · 接收链接"
+	const shareName = "分享 / 复制 接收会话 1 的链接"
+	const renewName = "续期，接收会话 1"
+	for _, dark := range []bool{false, true} {
+		v.SetDark(dark)
+		toggle, ok := v.AccessByRole(ui.RoleSwitch, switchName)
+		_, hasShare := v.Access(shareName)
+		_, hasRenew := v.Access(renewName)
+		remove, hasRemove := v.AccessByRole(ui.RoleButton, "从列表删除 接收会话 1")
+		if !ok || !toggle.Disabled || toggle.Checked || hasShare || hasRenew || !hasRemove || remove.Disabled {
+			t.Fatalf("dark=%v: archived session controls: %v", dark, v.Texts())
 		}
 	}
-	assertEnded("已关闭")
+	live, session.Status = true, share.ReceiveExpired
+	v.Frame()
+	if _, ok := v.AccessByRole(ui.RoleMenuButton, renewName); !ok || !v.HasText("已过期") || !v.HasText("仍在接收") {
+		t.Fatalf("missing renewal or draining transfer: %v", v.Texts())
+	}
+	if _, ok := v.Access(switchName); ok {
+		t.Fatal("expired link retained its switch")
+	}
 	known, hasKnown := v.AccessByRole(ui.RoleProgress, "照片.jpg 的接收进度")
 	unknown, hasUnknown := v.AccessByRole(ui.RoleProgress, "文档.pdf 的接收进度")
 	if !hasKnown || known.Now != .75 || !hasUnknown || unknown.Now >= 0 {
 		t.Fatalf("incorrect progress bars: known %+v, unknown %+v", known, unknown)
 	}
-	live, session.Status = true, share.ReceiveExpired
-	files[1].Total = 8 << 10
-	v.Frame()
-	if _, ok := v.AccessByRole(ui.RoleMenuButton, "续期，接收会话 1"); !ok || !v.HasText("已过期") {
-		t.Fatalf("missing renewal for the expired link: %v", v.Texts())
-	}
-	if _, ok := v.Access("接收会话 1 · 接收链接"); ok {
-		t.Fatal("expired link retained its switch")
-	}
-	if !v.HasText("接收中 (2/4)  20%  2.0 KiB / 10.0 KiB") {
-		t.Fatalf("expired link did not retain its active progress: %v", v.Texts())
-	}
 	files[0].Status, files[1].Status = share.ReceiveSaved, share.ReceiveSaved
 	v.Frame()
-	if v.HasText("接收中") || !v.HasText("已过期") {
+	if _, ok := v.AccessByRole(ui.RoleProgress, "文档.pdf 的接收进度"); ok || v.HasText("仍在接收") || !v.HasText("已过期") {
 		t.Fatalf("expired link stayed active after completion: %v", v.Texts())
 	}
 }

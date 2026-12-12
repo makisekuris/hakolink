@@ -29,27 +29,15 @@ func published(file share.Share) bool {
 	return hasShareLink(file) && (file.Source.Kind == share.SourceOK || file.Source.Kind == share.SourceUnchecked)
 }
 
-type receiveProgress struct {
-	active       int
-	bytes, total uint64
-	unknownTotal bool
-}
-
-func activeReceiveProgress(files []share.ReceivedFile) receiveProgress {
-	var progress receiveProgress
+func activeReceiveCount(files []share.ReceivedFile) int {
+	active := 0
 	for _, file := range files {
 		if file.Status != share.ReceiveActive {
 			continue
 		}
-		progress.active++
-		progress.bytes += uint64(file.Bytes)
-		if file.Total < 0 {
-			progress.unknownTotal = true
-		} else {
-			progress.total += uint64(file.Total)
-		}
+		active++
 	}
-	return progress
+	return active
 }
 
 func transferTabStates(files []share.Share, inbox []share.ReceiveSession) [2]transferTabState {
@@ -65,7 +53,7 @@ func transferTabStates(files []share.Share, inbox []share.ReceiveSession) [2]tra
 		if session.Status == share.ReceiveOpen {
 			open++
 		}
-		uploads += activeReceiveProgress(session.Files).active
+		uploads += activeReceiveCount(session.Files)
 	}
 
 	out := transferTabState{name: "共享文件", status: "暂无共享"}

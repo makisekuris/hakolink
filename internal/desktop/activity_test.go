@@ -220,12 +220,13 @@ func TestTransferCardSummaryInsetsAtMinimumSize(t *testing.T) {
 func TestActivityPaintOnlyWhileTransferring(t *testing.T) {
 	inbox := []share.ReceiveSession{{Status: share.ReceiveRevoked}}
 	var tab, builds int
+	a := &application{}
 	v := ui.NewTesterWith(func(c *ui.Context) {
 		builds++
 		ui.Column(c).Fill().Children(func() {
 			transferTabList(c, &tab, transferTabStates(nil, inbox))
 			if len(inbox[0].Files) > 0 {
-				receivedFile(c, inbox[0].Files[0])
+				a.receiveFileRow(c, inbox[0].Files[0], inbox[0].Status == share.ReceiveOpen)
 			}
 		})
 	}, 500, 240, ui.TesterOptions{Now: time.Unix(100, 0)})
