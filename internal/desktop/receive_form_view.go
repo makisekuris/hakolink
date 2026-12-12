@@ -65,13 +65,23 @@ func (f *receiveForm) keyField(c *ui.Context) error {
 }
 
 func (f *receiveForm) lifetimeField(c *ui.Context) (time.Duration, error) {
+	const noExpiryLabel = "不失效"
 	t := c.Theme()
 	var minutes, noExpiry ui.Element
 	ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
 		label, hint := transferFieldLabel(c, "有效期（分钟）", "从开启接收时开始计时。")
 		ui.Row(c).AlignItems(ui.Center).Gap(6).Shrink(0).Children(func() {
-			caption := ui.Text(c, "不失效").FontSize(13)
-			noExpiry = ui.Switch(c.Key("receive-no-expiry"), &f.noExpiry).LabelledBy(caption)
+			caption := ui.Text(c, noExpiryLabel).FontSize(13).AccessHidden(true).Cursor(ui.CursorPointer)
+			captionClicked := caption.Clicked()
+			// LabelledBy forwards clicks on the next build pass, after a confirm click can read the lifetime.
+			if captionClicked {
+				f.noExpiry = !f.noExpiry
+				f.issue = ""
+			}
+			noExpiry = ui.Switch(c.Key("receive-no-expiry"), &f.noExpiry).Label(noExpiryLabel)
+			if captionClicked {
+				noExpiry.Focus()
+			}
 		})
 		minutes = ui.TextInput(c.Key("receive-minutes"), &f.minutes).LabelledBy(label).DescribedBy(hint).
 			Size(transferFormInputWidth, 34).Shrink(0).Disabled(f.noExpiry)

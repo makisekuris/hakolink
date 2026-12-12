@@ -186,6 +186,40 @@ func (s *Server) SetReceiveOpen(linkPath string, open bool) bool {
 	return true
 }
 
+// RenewReceive reopens an expired link with a new lifetime. The path, key and
+// session history stay unchanged, and accepted uploads keep their session
+// pointer while the link is renewed. A zero lifetime means no expiry.
+func (s *Server) RenewReceive(linkPath string, lifetime time.Duration) bool {
+	if lifetime < 0 {
+		return false
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return false
+	}
+	session := s.inbox.byPath[linkPath]
+	if session == nil {
+		return false
+	}
+
+	now := time.Now()
+	s.inbox.expire(session, now)
+	if session.Status != ReceiveExpired {
+		return false
+	}
+
+	var expiresAt time.Time
+	if lifetime > 0 {
+		expiresAt = now.Add(lifetime)
+	}
+	session.ExpiresAt = expiresAt
+	session.Status = ReceiveOpen
+	s.inbox.revision++
+	return true
+}
+
 // CloseReceive revokes admission for this path. Accepted files can finish.
 // It remains as the compatibility entry point used by the terminal UI.
 func (s *Server) CloseReceive(linkPath string) {

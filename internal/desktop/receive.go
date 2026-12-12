@@ -21,6 +21,7 @@ type receiveControls struct {
 	list                 ui.ListState
 	previous             []receiveRow   // Sessions from stopped servers, newest first.
 	currentNumbers       map[string]int // A path can be reused after the server restarts.
+	focusAfterRenew      int
 	lastNumber           int
 }
 

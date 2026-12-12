@@ -109,6 +109,129 @@ func TestSetReceiveOpenPreservesPathAndDeadline(t *testing.T) {
 	})
 }
 
+func TestRenewReceiveReopensExpiredLinkWithNewLifetime(t *testing.T) {
+	dir := t.TempDir()
+	synctest.Test(t, func(t *testing.T) {
+		s := handlerServer(t)
+		path := openTestReceive(t, s, ReceiveOptions{
+			Directory: dir, Key: "Ab09", Lifetime: time.Minute, MaxBytes: 1024,
+		})
+		if s.RenewReceive(path, -time.Second) {
+			t.Fatal("renewed an active link with a negative lifetime")
+		}
+		if s.RenewReceive(path, time.Minute) {
+			t.Fatal("renewed an active link before its deadline")
+		}
+
+		time.Sleep(time.Minute)
+		if s.Links(path) != nil {
+			t.Fatal("expired receive link remained published")
+		}
+		revision := s.ReceiveRevision()
+		renewedAt := time.Now()
+		if !s.RenewReceive(path, 30*time.Minute) {
+			t.Fatal("expired receive link did not renew")
+		}
+		row := s.ReceiveSnapshot()[0]
+		if row.LinkPath != path || row.Status != ReceiveOpen || len(s.Links(path)) == 0 ||
+			row.ExpiresAt.Before(renewedAt.Add(30*time.Minute)) ||
+			row.ExpiresAt.After(time.Now().Add(30*time.Minute)) || s.ReceiveRevision() != revision+1 {
+			t.Fatalf("renewed receive link = %+v, revision %d", row, s.ReceiveRevision())
+		}
+		if got := receiveRequest(s, "GET", path, nil).Code; got != 200 {
+			t.Fatalf("GET through renewed link = %d", got)
+		}
+		if got := receiveRequest(s, "POST", path+"?name=renewed", strings.NewReader("data")).Code; got != 201 {
+			t.Fatalf("POST through renewed link = %d", got)
+		}
+
+		time.Sleep(30 * time.Minute)
+		if s.ReceiveSnapshot()[0].Status != ReceiveExpired {
+			t.Fatal("renewed link did not expire at its new deadline")
+		}
+		if !s.RenewReceive(path, 0) {
+			t.Fatal("expired link did not renew without an expiry")
+		}
+		row = s.ReceiveSnapshot()[0]
+		if row.LinkPath != path || row.Status != ReceiveOpen || !row.ExpiresAt.IsZero() || len(row.Files) != 1 || len(s.Links(path)) == 0 {
+			t.Fatalf("non-expiring renewed link = %+v", row)
+		}
+		if got := receiveRequest(s, "POST", path+"?name=no-expiry", strings.NewReader("ok")).Code; got != 201 {
+			t.Fatalf("POST through non-expiring renewed link = %d", got)
+		}
+	})
+}
+
+func TestRenewReceivePreservesAcceptedTransfer(t *testing.T) {
+	dir := t.TempDir()
+	synctest.Test(t, func(t *testing.T) {
+		s := handlerServer(t)
+		started := make(chan ReceivedFile, 1)
+		path := openTestReceive(t, s, ReceiveOptions{
+			Directory: dir, Lifetime: time.Minute, MaxBytes: 1024,
+			OnStart: func(file ReceivedFile) { started <- file },
+		})
+
+		reader, writer := io.Pipe()
+		result := make(chan *httptest.ResponseRecorder, 1)
+		go func() { result <- receiveRequest(s, "POST", path+"?name=active.txt", reader) }()
+		synctest.Wait()
+		if _, err := io.WriteString(writer, "before"); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		admitted := <-started
+		live := s.ReceiveSnapshot()[0]
+		if len(live.Files) != 1 || live.Files[0].ID != admitted.ID || live.Files[0].Status != ReceiveActive {
+			t.Fatalf("active transfer before expiry = %+v", live)
+		}
+
+		time.Sleep(time.Minute)
+		if s.ReceiveSnapshot()[0].Status != ReceiveExpired {
+			t.Fatal("active receive link did not expire")
+		}
+		if !s.RenewReceive(path, 30*time.Minute) {
+			t.Fatal("expired receive link with an active transfer did not renew")
+		}
+		row := s.ReceiveSnapshot()[0]
+		if row.LinkPath != path || row.Status != ReceiveOpen || len(row.Files) != 1 ||
+			row.Files[0].ID != admitted.ID || row.Files[0].Status != ReceiveActive || row.Files[0].Bytes != int64(len("before")) {
+			t.Fatalf("active transfer after renewal = %+v", row)
+		}
+		if got := receiveRequest(s, "POST", path+"?name=renewed.txt", strings.NewReader("after")).Code; got != 201 {
+			t.Fatalf("new upload through renewed link = %d", got)
+		}
+
+		if _, err := io.WriteString(writer, " after"); err != nil {
+			t.Fatal(err)
+		}
+		if err := writer.Close(); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		if got := (<-result).Code; got != 201 {
+			t.Fatalf("accepted upload after renewal = %d", got)
+		}
+		files := s.ReceiveSnapshot()[0].Files
+		if len(files) != 2 {
+			t.Fatalf("transfer history after renewal = %+v", files)
+		}
+		var active, renewed ReceivedFile
+		for _, file := range files {
+			switch file.Name {
+			case "active.txt":
+				active = file
+			case "renewed.txt":
+				renewed = file
+			}
+		}
+		if active.ID != admitted.ID || active.Status != ReceiveSaved || active.Bytes != int64(len("before after")) ||
+			renewed.Status != ReceiveSaved || renewed.Bytes != int64(len("after")) {
+			t.Fatalf("transfer history after renewal = %+v", files)
+		}
+	})
+}
+
 func TestRemoveReceiveDrainsAcceptedRejectsPendingAndIsolatesSessions(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s := handlerServer(t)

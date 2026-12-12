@@ -27,6 +27,21 @@ func transferList(c *ui.Context, state *ui.ListState, count int, options transfe
 	ui.List(c.Key("transfer-list"), state, count, row).Grow(1).Gap(8).Label(options.label)
 }
 
+func transferSummaryStatus(c *ui.Context, summary, hint, status string, active bool) {
+	t := c.Theme()
+	ink := t.TextMuted
+	if active {
+		ink = buttonColors(t, buttonSuccess).ink
+	}
+	ui.Row(c).AlignItems(ui.Baseline).Gap(8).Shrink(0).Children(func() {
+		text := ui.Text(c, summary).SingleLine().FontFeatures("tnum")
+		if hint != "" {
+			text.Tooltip(hint)
+		}
+		ui.Text(c, status).Role(ui.RoleStatus).SingleLine().FontWeight(600).TextColor(ink)
+	})
+}
+
 func transferCard(c *ui.Context, active bool, summary, actions, details func()) {
 	t := c.Theme()
 	border := t.Border

@@ -3,6 +3,7 @@ package desktop
 import (
 	"fmt"
 	"path/filepath"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -15,6 +16,11 @@ func (a *application) receiveSessions(c *ui.Context, live []share.ReceiveSession
 	hint := "暂无接收会话"
 	if a.server == nil {
 		hint = "启动服务后可开启接收链接"
+	}
+	if len(live) > 0 {
+		now := time.Now()
+		nextDay := time.Date(now.Year(), now.Month(), now.Day()+1, 0, 0, 0, 0, now.Location())
+		c.After(nextDay.Sub(now))
 	}
 	a.receive.list.Key = func(i int) any { return rows[i].number }
 	transferList(c, &a.receive.list, len(rows), transferListOptions{
@@ -36,34 +42,34 @@ func (a *application) showReceiveLinks(path string, number int) {
 func (a *application) receiveSessionCard(c *ui.Context, session share.ReceiveSession, number int, live bool) {
 	t := c.Theme()
 	name := receiveSessionName(number)
+	open := live && session.Status == share.ReceiveOpen
+	state := "已关闭"
+	if open {
+		state = "接收中"
+	} else if live && session.Status == share.ReceiveExpired {
+		state = "已过期"
+	}
+	deadline, hint := receiveDeadline(session, live, time.Now())
 	progress := activeReceiveProgress(session.Files)
-	open := session.Status == share.ReceiveOpen
-	linkState, deadlinePrefix := string(session.Status), "有效至 "
-	switch session.Status {
-	case share.ReceiveOpen:
-		linkState = "接收中"
-	case share.ReceiveRevoked:
-		linkState, deadlinePrefix = "已关闭", "原定到期 "
-	case share.ReceiveExpired:
-		linkState, deadlinePrefix = "已过期", "到期时间 "
-	}
-	deadline := "不失效"
-	if !session.ExpiresAt.IsZero() {
-		deadline = deadlinePrefix + localDateTime(session.ExpiresAt)
-	} else if session.Status == share.ReceiveRevoked {
-		deadline = "原设为不失效"
-	}
 	transferCard(c, progress.active > 0, func() {
 		ui.Text(c, name).Role(ui.RoleHeading).SingleLine().FontSize(17).FontWeight(650)
-		ui.Row(c).Wrap().GapX(12).GapY(3).FontSize(13).TextColor(t.TextMuted).Children(func() {
-			ui.Text(c, deadline).FontFeatures("tnum")
-			ui.Text(c, "单文件上限 "+byteSize(uint64(session.MaxBytes)))
+		ui.Row(c).Wrap().AlignItems(ui.Baseline).GapX(12).GapY(3).FontSize(13).TextColor(t.TextMuted).Children(func() {
+			transferSummaryStatus(c, deadline, hint, state, open)
+			ui.Text(c, "单文件上限 "+byteSize(uint64(session.MaxBytes))).SingleLine()
 		})
 	}, func() {
-		transferShareButton(c.Key("links"), name, open, func() {
-			a.showReceiveLinks(session.LinkPath, number)
-		})
-		a.receiveStatusSwitch(c.Key("receive-status"), name, session, linkState, open, live)
+		if live && session.Status == share.ReceiveExpired {
+			a.receiveRenewButton(c.Key("renew"), number, session.LinkPath)
+		} else {
+			transferShareButton(c.Key("links"), name, open, func() {
+				a.showReceiveLinks(session.LinkPath, number)
+			})
+			toggle := a.receiveStatusSwitch(c.Key("receive-status"), name, session, open, live)
+			if a.receive.focusAfterRenew == number {
+				toggle.Focus()
+				a.receive.focusAfterRenew = 0
+			}
+		}
 		transferIconButton(c.Key("receive-remove"), trashIcon, "从列表删除 "+name, "从列表删除", buttonDestructive, false).
 			OnClick(func() {
 				a.receiveRemoval = receiveRemoveDialog{open: true, number: number, path: session.LinkPath}
@@ -87,33 +93,20 @@ func (a *application) receiveSessionCard(c *ui.Context, session share.ReceiveSes
 	})
 }
 
-func (a *application) receiveStatusSwitch(c *ui.Context, name string, session share.ReceiveSession, state string, open, live bool) {
-	t := c.Theme()
+func (a *application) receiveStatusSwitch(c *ui.Context, name string, session share.ReceiveSession, open, live bool) ui.Element {
 	server := a.server
 	value := open
-	disabled := !live || server == nil || session.Status == share.ReceiveExpired
-	track := t.Border.Mix(t.Text, .45)
-	if open && !disabled {
-		track = ui.Hex("#15803d")
-	}
 	hint := "关闭链接，已开始的上传可以继续"
 	switch {
-	case session.Status == share.ReceiveExpired:
-		hint = "链接已过期，无法重新开启"
 	case !live:
 		hint = "此链接随上一轮服务停止而关闭"
 	case !open:
 		hint = "重新开启原链接，沿用原有效期"
 	}
-	ui.Row(c).AlignItems(ui.Center).Gap(6).Shrink(0).Children(func() {
-		ui.Switch(c.Key("receive-switch"), &value).
-			Label(name + " · 接收链接").Description(hint).
-			Tooltip(hint).Disabled(disabled).Background(track).OnChange(func() {
-			if !server.SetReceiveOpen(session.LinkPath, value) {
-				a.toast = "接收链接已过期或不可用"
-			}
-		})
-		ui.Text(c, state).Role(ui.RoleStatus).FontSize(13).FontWeight(600).SingleLine()
+	return transferLinkSwitch(c.Key("receive-switch"), &value, open, !live || server == nil, name+" · 接收链接", hint).OnChange(func() {
+		if server != a.server || !server.SetReceiveOpen(session.LinkPath, value) {
+			a.toast = "接收链接已过期或不可用"
+		}
 	})
 }
 

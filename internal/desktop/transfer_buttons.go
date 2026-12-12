@@ -29,6 +29,19 @@ func linkStatusButton(c *ui.Context, label string, active, checked, disabled boo
 	})
 }
 
+func transferLinkSwitch(c *ui.Context, value *bool, active, disabled bool, label, hint string) ui.Element {
+	t := c.Theme()
+	track := t.Border.Mix(t.Text, .45)
+	if active {
+		track = ui.Hex("#15803d")
+	}
+	sw := ui.Switch(c, value).Label(label).Description(hint).Tooltip(hint).Disabled(disabled).Background(track)
+	if !disabled {
+		sw.Cursor(ui.CursorPointer)
+	}
+	return sw
+}
+
 func transferIconButton(c *ui.Context, icon *ui.SVG, label, hint string, variant buttonVariant, disabled bool) ui.Element {
 	return desktopButtonBase(c, variant, disabled).Size(smallButtonHeight, smallButtonHeight).Radius(transferButtonRadius).
 		Label(label).Tooltip(hint).Children(func() {

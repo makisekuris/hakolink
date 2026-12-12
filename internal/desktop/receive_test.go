@@ -107,7 +107,7 @@ func TestReceiveLinkControlsAtMinimumSize(t *testing.T) {
 		button.Bounds.X < copyButton.Bounds.X+copyButton.Bounds.W || removeButton.Bounds.X < button.Bounds.X+button.Bounds.W {
 		t.Fatalf("open link controls at minimum width: copy %+v, switch %+v, remove %+v", copyButton, button, removeButton)
 	}
-	if !v.HasText(localDateTime(first.ExpiresAt)) || v.HasText("选择文件夹…") {
+	if !v.HasText(receiveLocalMinute(first.ExpiresAt, time.Now())+" 到期") || v.HasText("选择文件夹…") {
 		t.Fatalf("missing deadline or misplaced folder settings: %v", v.Texts())
 	}
 	click("添加接收链接")
@@ -194,6 +194,9 @@ func TestReceiveLinkControlsAtMinimumSize(t *testing.T) {
 	click("添加接收链接")
 	edit("有效期（分钟）", "0")
 	click("不失效")
+	if toggle, ok := v.AccessByRole(ui.RoleSwitch, "不失效"); !ok || !toggle.Checked || !toggle.Focused {
+		t.Fatalf("clicking the lifetime caption did not check and focus its switch: %+v", toggle)
+	}
 	if field, ok := v.AccessByRole(ui.RoleTextField, "有效期（分钟）"); !ok || !field.Disabled ||
 		!v.HasText(share.ReceiveNoExpiryNotice) || v.HasText("请输入有效的正整数分钟数") {
 		t.Fatalf("unlimited lifetime does not explain the risk or ignore minutes: %v", v.Texts())
@@ -335,7 +338,7 @@ func TestReceiveFileProgressAndMetadata(t *testing.T) {
 	for _, want := range []string{
 		"1.5 KiB / 2.0 KiB (75%)", "已接收 512 B", localDateTime(start), "192.168.1.9",
 		"/Downloads/照片 (1).jpg", "接收失败", "磁盘空间不足",
-		"接收中 (2/4)  已收 2.0 KiB  总量未知", "已关闭",
+		"接收中 (2/4)  已收 2.0 KiB  总量未知", "已关闭", "上次服务已停止",
 	} {
 		if !v.HasText(want) {
 			t.Fatalf("missing %q: %v", want, v.Texts())
@@ -362,7 +365,12 @@ func TestReceiveFileProgressAndMetadata(t *testing.T) {
 	live, session.Status = true, share.ReceiveExpired
 	files[1].Total = 8 << 10
 	v.Frame()
-	assertEnded("已过期")
+	if _, ok := v.AccessByRole(ui.RoleMenuButton, "续期，接收会话 1"); !ok || !v.HasText("已过期") {
+		t.Fatalf("missing renewal for the expired link: %v", v.Texts())
+	}
+	if _, ok := v.Access("接收会话 1 · 接收链接"); ok {
+		t.Fatal("expired link retained its switch")
+	}
 	if !v.HasText("接收中 (2/4)  20%  2.0 KiB / 10.0 KiB") {
 		t.Fatalf("expired link did not retain its active progress: %v", v.Texts())
 	}
