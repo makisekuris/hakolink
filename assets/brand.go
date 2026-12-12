@@ -9,5 +9,8 @@ var LockupLightSVG string
 //go:embed Web/HakoLink-Lockup-Dark.svg
 var LockupDarkSVG string
 
+//go:embed Web/HakoLink-Icon.svg
+var IconSVG string
+
 //go:embed Web/favicon.svg
 var FaviconSVG string

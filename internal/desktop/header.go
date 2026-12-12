@@ -17,7 +17,12 @@ var settingsGear = ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" fill="none"
 	<circle cx="12" cy="12" r="3.2"/>
 </svg>`))
 
-func (a *application) windowHeader(c *ui.Context) {
+const (
+	headerLogoPaddingX = 6
+	headerLogoPaddingY = 1
+)
+
+func (a *application) windowHeader(c *ui.Context) ui.Element {
 	t := c.Theme()
 	state, background, ink := "网络服务未启动", t.SurfacePressed, t.Text
 	var networkNote string
@@ -38,9 +43,10 @@ func (a *application) windowHeader(c *ui.Context) {
 	// Native controls may occupy either side. Starting below them keeps
 	// the header's margins the same in a window and in full screen.
 	top := max(18, c.TitleBar().Bottom+4)
+	var logo ui.Element
 	ui.Column(c).Shrink(0).Padding(top, 32, 0).Gap(18).DragWindow().Children(func() {
 		ui.Row(c).AlignItems(ui.End).Gap(10).Children(func() {
-			ui.Image(c, brandLockup(t)).Width(144).Padding(1, 6).
+			logo = ui.Image(c, brandLockup(t)).Width(144).Padding(headerLogoPaddingY, headerLogoPaddingX).
 				Role(ui.RoleHeading).Label(appName)
 			ui.Text(c, "v"+buildinfo.Version()).SingleLine().FontSize(13).TextColor(t.TextMuted).Padding(3, 0)
 			ui.Row(c).MarginStart(ui.Auto).AlignItems(ui.Center).Gap(10).Children(func() {
@@ -59,4 +65,5 @@ func (a *application) windowHeader(c *ui.Context) {
 		})
 		ui.Divider(c).Role(ui.RoleSeparator)
 	})
+	return logo
 }

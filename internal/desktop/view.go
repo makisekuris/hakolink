@@ -28,12 +28,16 @@ func (a *application) view(c *ui.Context) {
 	if a.sources != nil {
 		a.sources.frame(c, files, a.tab == 0)
 	}
-	ui.Column(c).Fill().Gap(30).Children(func() {
-		a.windowHeader(c)
+	var logo ui.Element
+	content := ui.Column(c).Fill().Gap(30).Children(func() {
+		logo = a.windowHeader(c)
 		ui.Column(c).Grow(1).Padding(0, 24, 18).Children(func() {
 			a.transferTabs(c, files)
 		})
 	})
+	if intro := a.startupMark; intro != nil && !intro.done {
+		intro.overlay(c, content, logo)
+	}
 	a.fileDrawer(c, files)
 	a.removeFileDialog(c)
 	a.receiveRemoveDialog(c)

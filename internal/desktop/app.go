@@ -31,6 +31,7 @@ type application struct {
 	settingsOpen   bool
 	form           settingsForm
 	release        releaseStatus
+	startupMark    *startupMark
 	appearance     mygo.ThemeSource
 	appearanceErr  error
 	appIconSource  mygo.ThemeSource

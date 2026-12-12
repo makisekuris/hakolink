@@ -30,7 +30,7 @@ func Run(addresses func() ([]lan.Address, error)) error {
 	mygo.App.SetPath(mygo.PathUserData, adjacent)
 	mygo.App.SetLanguages("zh-Hans")
 
-	a := &application{addresses: addresses}
+	a := &application{addresses: addresses, startupMark: &startupMark{}}
 	mygo.App.OnSecondInstance(func([]string, string) {
 		if a.window != nil {
 			a.window.Restore()
