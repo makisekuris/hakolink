@@ -43,13 +43,14 @@ func TestReceivePage(t *testing.T) {
 		t.Error("GET must include the embedded HakoLink favicon")
 	}
 	logo := base64.StdEncoding.EncodeToString([]byte(assets.LockupLightSVG))
-	if !strings.Contains(markup, `<span lang="en">Powered by</span>`) ||
-		!strings.Contains(markup, `src="data:image/svg+xml;base64,`+logo+`" alt="HakoLink"`) {
-		t.Error("GET must render the Powered by label and the embedded HakoLink logo")
+	if !strings.Contains(markup, `<span lang="en">Powered by</span>`) {
+		t.Error("GET must render the Powered by label")
 	}
-	if !strings.Contains(markup, `href="https://github.com/makisekuris/hakolink" target="_blank" rel="noreferrer"`) ||
-		!strings.Contains(markup, `aria-label="HakoLink 的 GitHub 仓库（在新标签页打开）"`) {
-		t.Error("GET must provide a labeled link that opens the HakoLink GitHub repository in a new tab without a referrer")
+	_, link, found := strings.Cut(markup, `href="https://github.com/makisekuris/hakolink" target="_blank" rel="noreferrer"`)
+	link, _, closed := strings.Cut(link, `</a>`)
+	if !found || !closed || !strings.Contains(link, `aria-label="Open the HakoLink github repo"`) ||
+		!strings.Contains(link, `src="data:image/svg+xml;base64,`+logo+`" alt="HakoLink"`) {
+		t.Error("GET must wrap the embedded HakoLink logo in a labeled GitHub link that opens in a new tab without a referrer")
 	}
 
 	head := httptest.NewRecorder()
