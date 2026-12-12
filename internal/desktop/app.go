@@ -4,10 +4,7 @@ package desktop
 import (
 	"context"
 	"errors"
-	"fmt"
-	"path/filepath"
 	"reflect"
-	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -49,6 +46,8 @@ type application struct {
 	drawer         drawerState
 	links          linkDialog
 	removal        removeDialog
+	shareForm      shareForm
+	publication    <-chan error
 	receiveRemoval receiveRemoveDialog
 	receive        receiveControls
 	toast          string
@@ -128,67 +127,11 @@ func (a *application) closeServer() error {
 	a.receive.previous = a.receive.rows(a.server.ReceiveSnapshot())
 	a.receive.currentNumbers = nil
 	a.receive.form = receiveForm{}
+	a.shareForm = shareForm{}
+	a.publication = nil
 	a.server, a.serving, a.cancel = nil, nil, nil
 	a.networkIssue, a.links = nil, linkDialog{}
 	a.picking, a.toast = false, ""
 	a.list = ui.ListState{}
 	return err
-}
-
-func (a *application) chooseFiles() {
-	a.publishFiles(func(window *mygo.Window) ([]string, error) {
-		return mygo.Dialog.Open(mygo.OpenDialogOptions{
-			Parent: window, Title: "选择要分享的文件", ButtonLabel: "分享", Multiple: true,
-		})
-	}, a.server.Share)
-}
-
-func (a *application) sharePaths(paths []string) {
-	a.publishFiles(func(*mygo.Window) ([]string, error) { return paths, nil }, a.server.Share)
-}
-
-func (a *application) shareSaved(file history.File) {
-	server := a.server
-	a.publishFiles(func(*mygo.Window) ([]string, error) { return []string{file.Path}, nil }, func(string) (share.Share, error) {
-		return server.ShareSaved(file)
-	})
-}
-
-func (a *application) publishFiles(selectFiles func(*mygo.Window) ([]string, error), publish func(string) (share.Share, error)) {
-	if a.server == nil || a.picking {
-		return
-	}
-	a.picking = true
-	server, window, done := a.server, a.window, a.serving.Done()
-	go func() {
-		paths, pickErr := selectFiles(window)
-		var failures []string
-		if pickErr == nil {
-			for _, path := range paths {
-				select {
-				case <-done:
-					return
-				default:
-				}
-				if _, err := publish(path); err != nil {
-					failures = append(failures, fmt.Sprintf("“%s”　%v", filepath.Base(path), err))
-				}
-			}
-		}
-		window.Update(func() {
-			if a.server != server {
-				return // The picker belonged to a session that was stopped.
-			}
-			a.picking = false
-			switch {
-			case pickErr != nil:
-				a.report("无法选择文件", pickErr.Error())
-			case len(failures) > 0:
-				a.report(fmt.Sprintf("%d 个文件未能分享", len(failures)), strings.Join(failures, "\n"))
-				if a.sources != nil {
-					a.sources.refresh()
-				}
-			}
-		})
-	}()
 }

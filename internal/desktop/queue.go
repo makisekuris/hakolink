@@ -92,7 +92,10 @@ func (a *application) shareToggle(c *ui.Context, file share.Share, sharing bool)
 		if open {
 			a.server.Revoke(file.ID)
 		} else {
-			a.shareSaved(file.File)
+			server := a.server
+			a.publishShare(c.Services().Invalidate, func() (share.Share, error) {
+				return server.ShareSaved(file.File)
+			})
 		}
 	})
 }

@@ -9,7 +9,7 @@ import (
 	"hakolink/internal/share"
 )
 
-const receiveFormInputWidth = 112
+const transferFormInputWidth = 112
 
 func (a *application) receiveFormDialog(c *ui.Context) {
 	f := &a.receive.form
@@ -49,9 +49,9 @@ func (f *receiveForm) keyField(c *ui.Context) error {
 	t := c.Theme()
 	var input ui.Element
 	ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
-		label, hint := receiveFieldLabel(c, "接收码", "4 位英文字母或数字，区分大小写。留空随机生成。")
+		label, hint := transferFieldLabel(c, "接收码", "4 位英文字母或数字，区分大小写。留空随机生成。")
 		input = ui.TextInput(c.Key("receive-key"), &f.key).LabelledBy(label).DescribedBy(hint).
-			Size(receiveFormInputWidth, 34).Shrink(0)
+			Size(transferFormInputWidth, 34).Shrink(0)
 	})
 	if input.Changed() {
 		f.issue = ""
@@ -68,13 +68,13 @@ func (f *receiveForm) lifetimeField(c *ui.Context) (time.Duration, error) {
 	t := c.Theme()
 	var minutes, noExpiry ui.Element
 	ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
-		label, hint := receiveFieldLabel(c, "有效期（分钟）", "从开启接收时开始计时。")
+		label, hint := transferFieldLabel(c, "有效期（分钟）", "从开启接收时开始计时。")
 		ui.Row(c).AlignItems(ui.Center).Gap(6).Shrink(0).Children(func() {
 			caption := ui.Text(c, "不失效").FontSize(13)
 			noExpiry = ui.Switch(c.Key("receive-no-expiry"), &f.noExpiry).LabelledBy(caption)
 		})
 		minutes = ui.TextInput(c.Key("receive-minutes"), &f.minutes).LabelledBy(label).DescribedBy(hint).
-			Size(receiveFormInputWidth, 34).Shrink(0).Disabled(f.noExpiry)
+			Size(transferFormInputWidth, 34).Shrink(0).Disabled(f.noExpiry)
 	})
 	if minutes.Changed() || noExpiry.Changed() {
 		f.issue = ""
@@ -94,7 +94,7 @@ func (f *receiveForm) fileLimitField(c *ui.Context) (int64, error) {
 	t := c.Theme()
 	var input ui.Element
 	ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
-		label, hint := receiveFieldLabel(c, "单文件上限（MiB）", "每个文件单独计算。")
+		label, hint := transferFieldLabel(c, "单文件上限（MiB）", "每个文件单独计算。")
 		var conversion ui.Element
 		const mibPerGiB = gibibyte / mebibyte
 		if size, err := f.parseLimitMiB(); err == nil && size > mibPerGiB {
@@ -102,7 +102,7 @@ func (f *receiveForm) fileLimitField(c *ui.Context) (int64, error) {
 			conversion = ui.Text(c, gib+" GiB =").FontSize(13).TextColor(t.TextMuted).FontFeatures("tnum").SingleLine().Shrink(0)
 		}
 		input = ui.TextInput(c.Key("receive-limit"), &f.maxMiB).LabelledBy(label).DescribedBy(hint).
-			Size(receiveFormInputWidth, 34).Shrink(0).DescribedBy(conversion)
+			Size(transferFormInputWidth, 34).Shrink(0).DescribedBy(conversion)
 	})
 	if input.Changed() {
 		f.issue = ""
@@ -144,7 +144,7 @@ func (f *receiveForm) fileLimitField(c *ui.Context) (int64, error) {
 	return limit, nil
 }
 
-func receiveFieldLabel(c *ui.Context, title, subtitle string) (label, hint ui.Element) {
+func transferFieldLabel(c *ui.Context, title, subtitle string) (label, hint ui.Element) {
 	ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
 		label = ui.Text(c, title).Bold()
 		hint = ui.Text(c, subtitle).FontSize(13).TextColor(c.Theme().TextMuted)

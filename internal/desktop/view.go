@@ -14,6 +14,7 @@ import (
 func (a *application) view(c *ui.Context) {
 	t := desktopTheme(c.Theme())
 	c.SetTheme(t)
+	a.finishPublication()
 
 	var saved []history.Summary
 	if a.history != nil {
@@ -37,6 +38,7 @@ func (a *application) view(c *ui.Context) {
 	a.removeFileDialog(c)
 	a.receiveRemoveDialog(c)
 	a.receiveFormDialog(c)
+	a.shareFormDialog(c)
 	if a.links.open && a.server != nil {
 		if a.links.file.Path != "" {
 			a.checkDownloadDialog(c)
