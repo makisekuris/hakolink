@@ -22,7 +22,8 @@
         </p>
       </header>
 
-      <form id="upload-form" method="post" data-max-bytes="{{.MaxBytes}}"{{if .ExpiresAt}} data-server-now-ms="{{.ServerNowMS}}"{{end}}>
+      <form id="upload-form" method="post" data-upload-token="{{.UploadToken}}"
+        data-max-bytes="{{.MaxBytes}}"{{if .ExpiresAt}} data-server-now-ms="{{.ServerNowMS}}"{{end}}>
         <input class="visually-hidden" id="file" name="file" type="file" aria-labelledby="choose" aria-describedby="upload-limit upload-deadline status" required disabled>
         <label class="dropzone" id="dropzone" for="file">
           <span class="upload-icon" aria-hidden="true">↑</span>
