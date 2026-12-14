@@ -317,7 +317,14 @@ func TestScrollWrappedLinksAndFileDetails(t *testing.T) {
 			}},
 		},
 	}
+	m.setLinks(m.links)
 	m.Update(tea.WindowSizeMsg{Width: 20, Height: 5})
+	header := ansi.Strip(strings.Join(m.header, "\n"))
+	if strings.Contains(header, "127.0.0.1:54678/r/AbCd") ||
+		!strings.Contains(header, "a 展开其他地址（1）") {
+		t.Fatalf("default link view did not collapse the loopback address: %q", header)
+	}
+	m.Update(tea.KeyPressMsg{Code: 'a'})
 	var all strings.Builder
 	for {
 		view := m.View()
@@ -362,5 +369,92 @@ func TestScrollWrappedLinksAndFileDetails(t *testing.T) {
 	m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	if m.offset != 0 || !strings.Contains(m.View().Content, url) {
 		t.Fatal("resizing left the view scrolled past the body")
+	}
+}
+
+func TestOtherAddressesCollapseSelection(t *testing.T) {
+	primary := share.Link{
+		Network: lan.Address{
+			Prefix:    netip.MustParsePrefix("192.168.10.210/24"),
+			Interface: "en0",
+			Label:     "Wi-Fi",
+		},
+		URL: "http://192.168.10.210:54678/r/AbCd",
+	}
+	virtual := share.Link{
+		Network: lan.Address{
+			Prefix:    netip.MustParsePrefix("10.0.0.2/8"),
+			Interface: "utun2",
+			Label:     "utun2",
+		},
+		URL: "http://10.0.0.2:54678/r/AbCd",
+	}
+	loopback := share.Link{Network: lan.Loopback(), URL: "http://127.0.0.1:54678/r/AbCd"}
+	m := model{
+		width: 100, height: 20,
+		links: []share.Link{virtual, primary, loopback},
+		state: share.ReceiveSession{Status: share.ReceiveOpen, MaxBytes: 1},
+	}
+	m.setLinks(m.links)
+	m.layoutHeader()
+	plain := ansi.Strip(m.View().Content)
+	if !strings.Contains(plain, primary.URL) || strings.Contains(plain, virtual.URL) || strings.Contains(plain, loopback.URL) ||
+		!strings.Contains(plain, "a 展开其他地址（2）") {
+		t.Fatalf("unexpected collapsed links view:\n%s", plain)
+	}
+	m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	m.Update(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+	if m.selected != 0 {
+		t.Fatalf("collapsed navigation selected hidden link: %d", m.selected)
+	}
+	m.Update(tea.KeyPressMsg{Code: 'a'})
+	plain = ansi.Strip(m.View().Content)
+	if !m.showOther || !strings.Contains(plain, virtual.URL) || !strings.Contains(plain, loopback.URL) {
+		t.Fatal("a did not expand other addresses")
+	}
+	m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	if m.selected != 2 {
+		t.Fatalf("Tab selected %d; want the second other address", m.selected)
+	}
+	m.Update(tea.KeyPressMsg{Code: 'a'})
+	if m.showOther || m.selected != 0 || len(m.visibleLinks()) != 1 ||
+		strings.Contains(ansi.Strip(m.View().Content), loopback.URL) {
+		t.Fatalf("collapse left an invalid selection: expanded=%v selected=%d visible=%d\n%s",
+			m.showOther, m.selected, len(m.visibleLinks()), ansi.Strip(m.View().Content))
+	}
+}
+
+func TestCopyUsesSelectedVisibleLink(t *testing.T) {
+	m := newTestReceiver(t, LinkSettings{lifetime: share.ReceiveLinkLifetime})
+	live := m.server.Links(m.state.LinkPath)
+	if len(live) != 1 {
+		t.Fatalf("server links = %+v; want one localhost link", live)
+	}
+	// The synthetic LAN link is visible first, while the live loopback link
+	// appears second only after expansion. The server still returns the live
+	// link at raw index zero.
+	m.setLinks([]share.Link{
+		{Network: lan.Address{
+			Prefix:    netip.MustParsePrefix("192.168.10.210/24"),
+			Interface: "en0",
+			Label:     "Wi-Fi",
+		}, URL: "http://192.168.10.210:54678/r/AbCd"},
+		live[0],
+	})
+	m.layoutHeader()
+	m.Update(tea.KeyPressMsg{Code: 'a'})
+	m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	if m.selected != 1 {
+		t.Fatalf("selected visible link = %d; want 1", m.selected)
+	}
+	_, cmd := m.Update(tea.KeyPressMsg{Code: 'y'})
+	if cmd == nil || cmd() != tea.SetClipboard(live[0].URL)() {
+		t.Fatalf("copy command did not use selected visible URL: selected=%d, links=%+v", m.selected, m.links)
+	}
+	m.Update(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+	_, cmd = m.Update(tea.KeyPressMsg{Code: 'y'})
+	if cmd != nil {
+		t.Fatal("copy unexpectedly succeeded for a stale synthetic link")
 	}
 }

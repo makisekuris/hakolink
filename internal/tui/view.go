@@ -72,6 +72,8 @@ func (m *model) layoutHeader() {
 	}
 	switch {
 	case m.state.Status == share.ReceiveOpen:
+		links := m.visibleLinks()
+		otherCount := m.otherLinkCount()
 		if m.state.ExpiresAt.IsZero() {
 			r.add("接收链接  ·  不自动失效", heading)
 			r.add(share.ReceiveNoExpiryNotice, warning)
@@ -81,7 +83,7 @@ func (m *model) layoutHeader() {
 				m.state.ExpiresAt.Local().Format(time.DateTime), seconds/60, seconds%60), heading)
 		}
 		m.addFileLimit(&r, m.state.MaxBytes)
-		for i, link := range m.links {
+		for i, link := range links {
 			marker := "  "
 			var style ansi.Style
 			if i == m.selected {
@@ -97,8 +99,15 @@ func (m *model) layoutHeader() {
 			r.add(link.URL, nil)
 		}
 		actions := "y 复制所选链接   c 关闭当前链接   n 新建链接"
-		if len(m.links) > 1 {
+		if len(links) > 1 {
 			actions = "Tab 切换网络   " + actions
+		}
+		if otherCount > 0 {
+			toggle := fmt.Sprintf("a 展开其他地址（%d）", otherCount)
+			if m.showOther {
+				toggle = "a 收起其他地址"
+			}
+			actions = toggle + "   " + actions
 		}
 		r.add(actions, nil)
 	case m.state.Status == share.ReceiveExpired:

@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"fmt"
 	"slices"
 
 	"github.com/egoist/mygo/ui"
@@ -8,11 +9,13 @@ import (
 	"hakolink/internal/desktop/components"
 	"hakolink/internal/desktop/sharing"
 	"hakolink/internal/history"
+	"hakolink/internal/networkview"
 	"hakolink/internal/share"
 )
 
 type linkDialog struct {
 	open        bool
+	showOther   bool
 	path, title string
 	file        history.File // Empty for receive links.
 	verified    bool
@@ -87,10 +90,20 @@ func (a *application) shareLinks(c *ui.Context, resolve func(string) []share.Lin
 		return
 	}
 	t := c.Theme()
+	primary, other := networkview.GroupLinks(links, a.settings.Visibility)
 	ui.Modal(c.Key("share-links"), &d.open, func() {
 		ui.Row(c).AlignItems(ui.Center).Shrink(0).Gap(12).Children(func() {
 			components.DialogTitle(c, d.title).Grow(1).Shrink(1).MinWidth(0).
 				SingleLine().TruncateMiddle().Tooltip(d.title)
+			if len(other) > 0 {
+				label := fmt.Sprintf("其他地址（%d）", len(other))
+				if d.showOther {
+					label = "收起其他地址"
+				}
+				components.Button(c.Key("other-addresses"), label, components.Outline, d.pending != nil).
+					Role(ui.RoleDisclosure).Expanded(d.showOther).Shrink(0).
+					OnClick(func() { d.showOther = !d.showOther })
+			}
 			components.Button(c, "关闭", components.Outline, false).Label("关闭分享窗口").Shrink(0).OnClick(func() { d.open = false })
 		})
 		components.DialogBody(c.Key(d.path)).Children(func() {
@@ -98,7 +111,10 @@ func (a *application) shareLinks(c *ui.Context, resolve func(string) []share.Lin
 				ui.Text(c, "正在检查源文件…").Role(ui.RoleStatus)
 				return
 			}
-			for _, link := range links {
+			if d.showOther {
+				primary = append(primary, other...)
+			}
+			for _, link := range primary {
 				network := link.Network.DisplayName()
 				subnet := link.Network.Prefix.Masked().String()
 				row := components.ButtonBase(c.Key(link.URL), components.Outline, d.pending != nil).

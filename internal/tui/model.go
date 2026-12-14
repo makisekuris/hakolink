@@ -7,6 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"hakolink/internal/networkview"
 	"hakolink/internal/share"
 )
 
@@ -18,14 +19,16 @@ type model struct {
 	space        share.ReceiveSpace
 	form         *linkForm
 
-	state    share.ReceiveSession
-	sessions []share.ReceiveSession
-	session  int // Index in the newest-first snapshot.
-	revision uint64
-	links    []share.Link
-	selected int
-	opening  bool
-	notice   string
+	state        share.ReceiveSession
+	sessions     []share.ReceiveSession
+	session      int // Index in the newest-first snapshot.
+	revision     uint64
+	links        []share.Link // Primary links first, followed by other links.
+	primaryCount int
+	selected     int
+	showOther    bool
+	opening      bool
+	notice       string
 
 	active map[uint64]sample
 
@@ -110,6 +113,18 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.layoutFiles()
 				m.layoutHeader()
 			}
+		case "a":
+			if m.state.Status == share.ReceiveOpen && m.otherLinkCount() > 0 {
+				m.showOther = !m.showOther
+				if !m.showOther && m.selected >= m.primaryCount {
+					m.selected = 0
+				}
+				m.notice = ""
+				m.layoutHeader()
+				if !m.showOther {
+					m.revealSelection()
+				}
+			}
 		case "c":
 			if m.state.Status == share.ReceiveOpen {
 				m.server.CloseReceive(m.state.LinkPath)
@@ -117,7 +132,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.refresh()
 			}
 		case "tab", "shift+tab":
-			if n := len(m.links); n > 1 {
+			if n := len(m.visibleLinks()); n > 1 {
 				step := 1
 				if msg.String() == "shift+tab" {
 					step = -1
@@ -129,11 +144,12 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		case "y":
 			// The displayed link can expire between a refresh and this keypress.
-			if links := m.server.Links(m.state.LinkPath); len(links) > 0 {
+			visible := m.visibleLinks()
+			if len(visible) > 0 && slices.Contains(m.server.Links(m.state.LinkPath), visible[m.selected]) {
 				m.notice = "已请求终端复制所选链接"
 				m.layoutHeader()
 				m.revealSelection()
-				return m, tea.SetClipboard(links[m.selected].URL)
+				return m, tea.SetClipboard(visible[m.selected].URL)
 			}
 			m.refresh()
 		default:
@@ -141,6 +157,24 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 	return m, nil
+}
+
+func (m *model) visibleLinks() []share.Link {
+	if m.showOther {
+		return m.links
+	}
+	return m.links[:m.primaryCount]
+}
+
+func (m *model) otherLinkCount() int {
+	return len(m.links) - m.primaryCount
+}
+
+func (m *model) setLinks(links []share.Link) {
+	primary, other := networkview.GroupLinks(links, nil)
+	m.links = append(primary, other...)
+	m.primaryCount = len(primary)
+	m.selected, m.showOther, m.notice = 0, false, ""
 }
 
 func (m *model) refresh() {
@@ -168,8 +202,7 @@ func (m *model) refresh() {
 func (m *model) selectSession(index int) {
 	state := m.sessions[index]
 	if state.LinkPath != m.state.LinkPath || state.Status != m.state.Status {
-		m.selected, m.notice = 0, ""
-		m.links = m.server.Links(state.LinkPath)
+		m.setLinks(m.server.Links(state.LinkPath))
 	}
 	m.state, m.session = state, index
 }

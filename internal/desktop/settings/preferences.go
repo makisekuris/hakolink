@@ -2,6 +2,7 @@
 package settings
 
 import (
+	"maps"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -9,14 +10,16 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/preferences"
 
+	"hakolink/internal/networkview"
 	"hakolink/internal/share"
 )
 
 const preferencesKey = "transfers"
 
 type transferPreferences struct {
-	Port      uint16 `json:"preferredPort"`
-	Directory string `json:"receiveDirectory,omitempty"`
+	Port       uint16                 `json:"preferredPort"`
+	Directory  string                 `json:"receiveDirectory,omitempty"`
+	Visibility networkview.Visibility `json:"networkVisibility,omitempty"`
 }
 
 // Panel keeps edits separate from the settings used by active transfers.
@@ -24,6 +27,7 @@ type Panel struct {
 	Open, Choosing       bool
 	Port                 uint16
 	Directory, Downloads string
+	Visibility           networkview.Visibility
 	Appearance           mygo.ThemeSource
 	PickDirectory        func(initial string, done func(string, error))
 
@@ -33,6 +37,8 @@ type Panel struct {
 
 type form struct {
 	port, directory string
+	visibility      networkview.Visibility
+	picker          addressPicker
 	issue           string
 }
 
@@ -48,11 +54,21 @@ func (p *Panel) LoadPreferences() {
 	if filepath.IsAbs(prefs.Directory) {
 		p.Directory = prefs.Directory
 	}
+	p.Visibility = prefs.Visibility
 }
 
 func (p *Panel) Show() {
-	p.form = form{port: strconv.Itoa(int(p.Port)), directory: p.Directory}
+	p.form = form{
+		port: strconv.Itoa(int(p.Port)), directory: p.Directory,
+		visibility: make(networkview.Visibility, len(p.Visibility)),
+	}
+	maps.Copy(p.form.visibility, p.Visibility)
 	p.Open = true
+}
+
+func (p *Panel) changed() bool {
+	return p.form.port != strconv.Itoa(int(p.Port)) || p.form.directory != p.Directory ||
+		!maps.Equal(p.form.visibility, p.Visibility)
 }
 
 func (p *Panel) save() bool {
@@ -61,8 +77,9 @@ func (p *Panel) save() bool {
 		p.form.issue = "首选端口必须是 1 到 65535 之间的整数。"
 		return false
 	}
-	if p.Port != uint16(port) || p.Directory != p.form.directory {
-		prefs := transferPreferences{Port: uint16(port)}
+	p.form.port = strconv.Itoa(int(port))
+	if p.changed() {
+		prefs := transferPreferences{Port: uint16(port), Visibility: maps.Clone(p.form.visibility)}
 		if p.form.directory != p.Downloads {
 			prefs.Directory = p.form.directory
 		}
@@ -70,9 +87,8 @@ func (p *Panel) save() bool {
 			p.form.issue = "无法保存设置：" + err.Error()
 			return false
 		}
-		p.Port, p.Directory = prefs.Port, p.form.directory
+		p.Port, p.Directory, p.Visibility = prefs.Port, p.form.directory, prefs.Visibility
 	}
-	p.form.port = strconv.Itoa(int(p.Port))
 	p.form.issue = ""
 	return true
 }

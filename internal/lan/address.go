@@ -11,9 +11,10 @@ import (
 )
 
 type Address struct {
-	Prefix    netip.Prefix // Host address with the interface's prefix length.
-	Interface string       // OS device name, empty for the synthetic loopback.
-	Label     string       // Display name, or the device name when unknown.
+	Prefix       netip.Prefix // Host address with the interface's prefix length.
+	Interface    string       // OS device name, empty for the synthetic loopback.
+	Label        string       // Display name, or the device name when unknown.
+	PointToPoint bool         // Whether the operating system marked Interface point-to-point.
 }
 
 var loopbackPrefix = netip.MustParsePrefix("127.0.0.1/8")
@@ -55,15 +56,27 @@ func discover(interfaces []net.Interface, addrs func(*net.Interface) ([]net.Addr
 		label := cmp.Or(labels[iface.Name], iface.Name)
 		for _, addr := range assigned {
 			if prefix, ok := privatePrefix(addr); ok {
-				addresses = append(addresses, Address{Prefix: prefix, Interface: iface.Name, Label: label})
+				addresses = append(addresses, Address{
+					Prefix: prefix, Interface: iface.Name, Label: label,
+					PointToPoint: iface.Flags&net.FlagPointToPoint != 0,
+				})
 			}
 		}
 	}
 
-	// A host IP can be assigned more than once but can only be bound once.
+	// A host IP can only be bound once. Prefer the LAN interface's label
+	// and subnet if a virtual adapter also reports that IP.
 	slices.SortFunc(addresses, func(a, b Address) int {
+		if result := a.Prefix.Addr().Compare(b.Prefix.Addr()); result != 0 {
+			return result
+		}
+		if virtual := a.IsLikelyVirtual(); virtual != b.IsLikelyVirtual() {
+			if virtual {
+				return 1
+			}
+			return -1
+		}
 		return cmp.Or(
-			a.Prefix.Addr().Compare(b.Prefix.Addr()),
 			cmp.Compare(a.Interface, b.Interface),
 			cmp.Compare(b.Prefix.Bits(), a.Prefix.Bits()),
 		)

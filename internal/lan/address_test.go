@@ -33,7 +33,7 @@ func TestDiscoverActivePrivateIPv4s(t *testing.T) {
 	}
 	labels := map[string]string{"en0": "Wi-Fi", "en7": "有线网络"}
 	want := []Address{
-		{Prefix: netip.MustParsePrefix("10.4.0.1/32"), Interface: "utun8", Label: "utun8"},
+		{Prefix: netip.MustParsePrefix("10.4.0.1/32"), Interface: "utun8", Label: "utun8", PointToPoint: true},
 		{Prefix: netip.MustParsePrefix("172.17.4.15/26"), Interface: "en7", Label: "有线网络"},
 		{Prefix: netip.MustParsePrefix("192.168.17.55/22"), Interface: "en0", Label: "Wi-Fi"},
 		{Prefix: netip.MustParsePrefix("127.0.0.1/8"), Label: "仅本机"},

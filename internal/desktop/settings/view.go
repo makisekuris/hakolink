@@ -74,6 +74,7 @@ func (v View) Dialog(c *ui.Context) {
 		}
 		v.footer(c)
 	}).Width(570).Label("设置")
+	v.addressDialog(c)
 }
 
 func (v View) sections(c *ui.Context) {
