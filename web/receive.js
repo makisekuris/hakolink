@@ -5,6 +5,7 @@ const transfer = document.querySelector("#transfer");
 const fileName = document.querySelector("#file-name");
 const fileSize = document.querySelector("#file-size");
 const cancel = document.querySelector("#cancel");
+const progressRow = document.querySelector(".progress-row");
 const progress = document.querySelector("#progress");
 const percent = document.querySelector("#percent");
 const uploadStats = document.querySelector("#upload-stats");
@@ -21,13 +22,17 @@ const remainingAtLoad = expiresAt
   ? expiresAt.getTime() - Number(form.dataset.serverNowMs) - Math.max(0, clockStart - responseStart)
   : null;
 const maxBytes = Number(form.dataset.maxBytes);
+const uploadToken = form.dataset.uploadToken;
 const sizeFormat = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 1 });
 const uploadErrors = {
   400: "接收端无法读取文件或文件名，请重新选择。",
+  403: "上传请求被拒绝（HTTP 403）。请刷新页面后重试。若仍失败，请让接收方检查转发配置。",
   404: "收件链接已失效，请向接收方索要新链接。",
+  408: "接收端等待文件数据超时，请检查网络连接后重试。",
   413: "文件超过接收端允许的大小。",
   415: "接收端不支持这次请求的上传格式。",
   429: "当前上传请求较多，请稍后再试。",
+  500: "接收端保存失败，请让接收方检查接收目录和可用空间。",
 };
 let activeRequest = null;
 let linkClosed = false;
@@ -72,6 +77,7 @@ function formatSize(bytes) {
 }
 
 function showProgress(value) {
+  progressRow.hidden = false;
   progress.value = value;
   percent.textContent = value + "%";
 }
@@ -94,7 +100,7 @@ function trackUpload(request, totalBytes) {
   request.upload.addEventListener("progress", event => {
     // The request body is the selected File, so its exact size is already known.
     sent = event.loaded;
-    showProgress(Math.floor(100 * sent / totalBytes));
+    if (sent < totalBytes) showProgress(Math.floor(100 * sent / totalBytes));
   });
 
   // Sampling the byte count even without progress events lets a stall age
@@ -128,6 +134,28 @@ function rejectSelection(message) {
   showStatus(message, true);
 }
 
+function sendPost(request, params, body = null) {
+  activeRequest = request;
+  request.addEventListener("abort", () => showStatus("上传已取消。"));
+  request.addEventListener("loadend", () => {
+    // A successful check starts the file request before the check's loadend.
+    if (activeRequest !== request) return;
+    activeRequest = null;
+    cancel.hidden = true;
+    updateLinkAvailability();
+  });
+  request.open("POST", window.location.pathname + "?" + new URLSearchParams(params));
+  request.responseType = "json";
+  request.setRequestHeader("Content-Type", "application/octet-stream");
+  request.setRequestHeader("HakoLink-Upload-Token", uploadToken);
+  request.send(body);
+}
+
+function showUploadError(status) {
+  if (status === 404) closeLink("链接已失效");
+  showStatus(uploadErrors[status] ?? "接收端返回 HTTP " + status + "，请联系接收方。", true);
+}
+
 function upload(files, droppedItems = []) {
   if (activeRequest || !updateLinkAvailability()) return;
   if (Array.from(droppedItems).some(item => item.webkitGetAsEntry?.()?.isDirectory)) {
@@ -144,8 +172,6 @@ function upload(files, droppedItems = []) {
     rejectSelection("文件超过 " + formatSize(maxBytes) + "，请选择较小的文件。");
     return;
   }
-  const request = new XMLHttpRequest();
-  activeRequest = request;
   fileInput.removeAttribute("aria-invalid");
   fileInput.disabled = true;
   transfer.hidden = false;
@@ -153,19 +179,40 @@ function upload(files, droppedItems = []) {
   fileName.textContent = file.name;
   fileSize.textContent = formatSize(file.size);
   showProgress(0);
+  showStatus("正在检查接收链接…");
+
+  const check = new XMLHttpRequest();
+  check.addEventListener("load", () => {
+    if (check.status !== 204) {
+      showUploadError(check.status);
+      return;
+    }
+    if (!updateLinkAvailability()) {
+      showStatus("链接已到期，文件未发送。", true);
+      return;
+    }
+    sendFile(file);
+  });
+  check.addEventListener("error", () => showStatus("无法连接接收端，文件未发送。请检查网络和接收链接。", true));
+  sendPost(check, { check: file.name, size: file.size });
+}
+
+function sendFile(file) {
+  const request = new XMLHttpRequest();
   showStatus("正在上传…");
 
+  let waitingForReceipt = false;
   trackUpload(request, file.size);
   request.upload.addEventListener("load", () => {
-    showProgress(100);
+    waitingForReceipt = true;
+    progressRow.hidden = true;
+    percent.textContent = "";
     cancel.hidden = true;
     showStatus("文件已发送，等待接收端确认保存…");
   });
   request.addEventListener("load", () => {
     if (request.status !== 201) {
-      if (request.status === 404) closeLink("链接已失效");
-      const message = uploadErrors[request.status] ?? "接收端返回 HTTP " + request.status + "，请向接收方确认保存结果。";
-      showStatus(message, true);
+      showUploadError(request.status);
       return;
     }
     const receipt = request.response;
@@ -176,19 +223,12 @@ function upload(files, droppedItems = []) {
     showProgress(100);
     showStatus(receipt.name === file.name ? "接收端已保存文件。" : "接收端已保存为「" + receipt.name + "」。");
   });
-  request.addEventListener("error", () => showStatus("连接中断，请向接收方确认文件是否已保存。", true));
-  request.addEventListener("abort", () => showStatus("上传已取消。"));
-  request.addEventListener("loadend", () => {
-    activeRequest = null;
-    cancel.hidden = true;
-    updateLinkAvailability();
+  request.addEventListener("error", () => {
+    showStatus(waitingForReceipt
+      ? "等待保存回执时连接中断。重试前请向接收方确认文件是否已保存。"
+      : "上传途中连接中断。请检查网络，并向接收方确认是否收到文件。", true);
   });
-
-  const query = new URLSearchParams({ name: file.name });
-  request.open("POST", window.location.pathname + "?" + query);
-  request.responseType = "json";
-  request.setRequestHeader("Content-Type", "application/octet-stream");
-  request.send(file);
+  sendPost(request, { name: file.name }, file);
 }
 
 fileInput.addEventListener("click", (event) => {

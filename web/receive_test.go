@@ -16,9 +16,10 @@ import (
 func TestReceivePage(t *testing.T) {
 	const path = "/r/private-session-key"
 	const maxBytes = 12345
+	const uploadToken = `test-token"<&`
 	expiresAt := time.Date(2026, 12, 9, 0, 4, 26, 731000000, time.FixedZone("UTC+8", 8*3600))
 	get := httptest.NewRecorder()
-	ServeReceivePage(get, httptest.NewRequest(http.MethodGet, path, nil), maxBytes, expiresAt)
+	ServeReceivePage(get, httptest.NewRequest(http.MethodGet, path, nil), maxBytes, expiresAt, uploadToken)
 	body := get.Body.String()
 	if !strings.Contains(body, "<title>上传文件 · HakoLink</title>") || !strings.Contains(body, "<h1>上传文件</h1>") {
 		t.Error("GET must identify HakoLink in the page title and retain the upload heading")
@@ -33,6 +34,9 @@ func TestReceivePage(t *testing.T) {
 	}
 	if strings.Contains(body, "private-session-key") {
 		t.Error("GET copied the receiving key into the document")
+	}
+	if !strings.Contains(body, `data-upload-token="`+html.EscapeString(uploadToken)+`"`) || strings.Count(body, "test-token") != 1 {
+		t.Error("GET must include the escaped upload token only in the form attribute")
 	}
 	if !strings.Contains(body, `datetime="2026-12-08T16:04:26.731Z"`) || !strings.Contains(body, ">16:04:26 UTC</time>") {
 		t.Error("GET must render the session deadline as an absolute instant and a readable UTC fallback")
@@ -54,7 +58,7 @@ func TestReceivePage(t *testing.T) {
 	}
 
 	head := httptest.NewRecorder()
-	ServeReceivePage(head, httptest.NewRequest(http.MethodHead, path, nil), maxBytes, expiresAt)
+	ServeReceivePage(head, httptest.NewRequest(http.MethodHead, path, nil), maxBytes, expiresAt, uploadToken)
 	if head.Body.Len() != 0 {
 		t.Error("HEAD returned a response body")
 	}
@@ -78,11 +82,12 @@ func TestReceivePage(t *testing.T) {
 func TestReceivePageWithoutExpiry(t *testing.T) {
 	const path = "/r/private-session-key"
 	get := httptest.NewRecorder()
-	ServeReceivePage(get, httptest.NewRequest(http.MethodGet, path, nil), 1<<20, time.Time{})
+	ServeReceivePage(get, httptest.NewRequest(http.MethodGet, path, nil), 1<<20, time.Time{}, "unexpiring-token")
 	page := get.Body.String()
 	if !strings.Contains(page, `id="upload-deadline">链接不会自动失效`) ||
+		!strings.Contains(page, `data-upload-token="unexpiring-token"`) ||
 		!strings.Contains(page, `data-max-bytes="1048576"`) {
-		t.Error("GET must show the no-expiry status and the configured file size limit")
+		t.Error("GET must include the no-expiry status, upload token and configured file size limit")
 	}
 	if strings.Contains(page, `id="expires-at"`) || strings.Contains(page, `id="countdown"`) ||
 		strings.Contains(page, `data-server-now-ms=`) {

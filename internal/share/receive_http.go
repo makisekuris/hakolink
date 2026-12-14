@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -49,7 +50,7 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.Method {
 	case http.MethodGet, http.MethodHead:
-		web.ServeReceivePage(w, r, session.MaxBytes, session.ExpiresAt)
+		web.ServeReceivePage(w, r, session.MaxBytes, session.ExpiresAt, session.uploadToken)
 	case http.MethodPost:
 		defer func() {
 			s.mu.Lock()
@@ -57,7 +58,7 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 			s.mu.Unlock()
 			s.inFlight.Done()
 		}()
-		s.receiveFile(w, r, session, ip)
+		s.serveReceivePost(w, r, session, ip)
 	default:
 		w.Header().Set("Allow", "GET, HEAD, POST")
 		http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
@@ -65,8 +66,8 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // Rate-limit before checking the key once a peer has used its guesses, so a
-// throttled peer cannot distinguish the correct key. Only the socket peer
-// identifies the sender on this direct LAN listener.
+// throttled peer cannot distinguish the correct key. Count the socket peer
+// even when a proxy supplies forwarding headers.
 func (s *Server) authorizeReceive(path, ip, method string) (*receiveSession, int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -116,29 +117,48 @@ func (r *receiveReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-func (s *Server) receiveFile(w http.ResponseWriter, r *http.Request, session *receiveSession, ip string) {
-	if origin := r.Header.Get("Origin"); origin != "" {
-		local, ok := r.Context().Value(http.LocalAddrContextKey).(*net.TCPAddr)
-		if !ok || origin != endpointURL(local.AddrPort(), "") {
-			http.Error(w, "Forbidden", http.StatusForbidden)
-			return
-		}
+func (s *Server) serveReceivePost(w http.ResponseWriter, r *http.Request, session *receiveSession, ip string) {
+	if !session.acceptsUploadOrigin(r) {
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return
 	}
 	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || mediaType != "application/octet-stream" {
 		http.Error(w, "Expected application/octet-stream", http.StatusUnsupportedMediaType)
 		return
 	}
-	name := r.URL.Query().Get("name")
+	// A browser can lose an early HTTP error while it is still writing a large
+	// body. Let it run the same checks first without sending the file.
+	query := r.URL.Query()
+	name, size := query.Get("name"), r.ContentLength
+	check := query.Has("check")
+	if check {
+		proposed, err := strconv.ParseUint(query.Get("size"), 10, 63)
+		if err != nil || query.Has("name") || r.ContentLength != 0 {
+			http.Error(w, "Invalid upload check", http.StatusBadRequest)
+			return
+		}
+		name, size = query.Get("check"), int64(proposed)
+	}
 	if !validReceiveName(name) {
 		http.Error(w, "Invalid file name", http.StatusBadRequest)
 		return
 	}
-	if r.ContentLength > session.MaxBytes {
+	if size > session.MaxBytes {
 		http.Error(w, "File too large", http.StatusRequestEntityTooLarge)
 		return
 	}
+	if check {
+		// Chrome may replay a POST on a reused connection if it loses the
+		// receipt. Keep the file off the connection used for this check.
+		w.Header().Set("Connection", "close")
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	s.receiveFile(w, r, session, ip, name)
+}
 
+func (s *Server) receiveFile(w http.ResponseWriter, r *http.Request, session *receiveSession, ip, name string) {
 	firstDeadline := time.Now().Add(receiveReadTimeout)
 	if !session.ExpiresAt.IsZero() && session.ExpiresAt.Before(firstDeadline) {
 		firstDeadline = session.ExpiresAt
@@ -147,7 +167,7 @@ func (s *Server) receiveFile(w http.ResponseWriter, r *http.Request, session *re
 		controller: http.NewResponseController(w), body: r.Body, deadline: firstDeadline,
 	})
 	// Arrival of headers alone cannot keep the link open or trigger a notification.
-	_, err = body.Peek(1)
+	_, err := body.Peek(1)
 	s.mu.Lock()
 	now := time.Now()
 	if !s.inbox.isOpen(session, now) {

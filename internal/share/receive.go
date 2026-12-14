@@ -1,6 +1,7 @@
 package share
 
 import (
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"net"
@@ -70,6 +71,7 @@ type inbox struct {
 
 type receiveSession struct {
 	ReceiveSession // Files are appended in admission order under the server lock.
+	uploadToken    string
 	onStart        func(ReceivedFile)
 	inFlight       int
 	removed        bool
@@ -148,7 +150,8 @@ func (s *Server) OpenReceive(options ReceiveOptions) (string, error) {
 			LinkPath: path, Directory: options.Directory, ExpiresAt: expiresAt,
 			MaxBytes: options.MaxBytes, Status: ReceiveOpen,
 		},
-		onStart: options.OnStart,
+		uploadToken: rand.Text(),
+		onStart:     options.OnStart,
 	}
 	s.inbox.byPath[path] = session
 	s.inbox.sessions = append(s.inbox.sessions, session)
