@@ -250,6 +250,25 @@ func TestReceiveIdleLinkAndGuessLimit(t *testing.T) {
 	})
 }
 
+func TestReceiveAbortsWhenShutdownPrecedesSocketClose(t *testing.T) {
+	s := handlerServer(t)
+	link := openTestReceive(t, s, ReceiveOptions{
+		Directory: t.TempDir(), MaxBytes: 1024,
+		OnStart: func(ReceivedFile) {
+			// Close marks the server closed before it interrupts the sockets.
+			s.mu.Lock()
+			s.closed = true
+			s.mu.Unlock()
+		},
+	})
+	defer func() {
+		if p := recover(); p != http.ErrAbortHandler {
+			t.Fatalf("upload during shutdown recovered %v, want http.ErrAbortHandler", p)
+		}
+	}()
+	receiveRequest(s, http.MethodPost, link+"?name=partial", strings.NewReader("a"))
+}
+
 func TestStopServiceInterruptsReceive(t *testing.T) {
 	s, err := Start(nil, 0, memoryStore(t))
 	if err != nil {

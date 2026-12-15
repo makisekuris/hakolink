@@ -225,6 +225,8 @@ func (s *Server) receiveFile(w http.ResponseWriter, r *http.Request, session *re
 	if err != nil {
 		status := http.StatusInternalServerError
 		switch {
+		case errors.Is(err, net.ErrClosed):
+			panic(http.ErrAbortHandler)
 		case errors.Is(err, errReceiveTooLarge):
 			status = http.StatusRequestEntityTooLarge
 		case errors.Is(err, os.ErrDeadlineExceeded):
