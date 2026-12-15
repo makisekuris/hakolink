@@ -321,9 +321,15 @@ func TestRevokedFileKeepsActiveReaders(t *testing.T) {
 	themes := []*ui.Theme{components.Theme(ui.LightTheme()), components.Theme(ui.DarkTheme())}
 	checkStatus := func(label string, ink ui.Color) {
 		t.Helper()
-		size, sized := view.Find(transferfmt.ByteSize(uint64(file.Size)))
+		sizeText := transferfmt.ByteSize(uint64(file.Size))
+		size, sized := view.Find(sizeText)
 		state, found := view.AccessByRole(ui.RoleStatus, label)
-		if !sized || !found || size.X+size.W+8 != state.Bounds.X || size.Y != state.Bounds.Y ||
+		// Latin and CJK runs can have different ascents on the same baseline.
+		sizeLine := ui.ShapeText(sizeText, ui.Font{Size: 13, Features: "tnum"}, 0).Lines()
+		stateLine := ui.ShapeText(label, ui.Font{Size: 13, Weight: 600, Features: "tnum"}, 0).Lines()
+		if !sized || !found || len(sizeLine) != 1 || len(stateLine) != 1 ||
+			size.X+size.W+8 != state.Bounds.X ||
+			size.Y+sizeLine[0].Baseline != state.Bounds.Y+stateLine[0].Baseline ||
 			state.Bounds.X+state.Bounds.W > action.Bounds.X || !uitest.ContainsInk(view, state.Bounds, ink) {
 			t.Fatalf("size %v and status %q at %v should share a baseline before the controls", size, label, state.Bounds)
 		}

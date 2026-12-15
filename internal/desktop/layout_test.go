@@ -110,7 +110,11 @@ func TestWindowContentAlignment(t *testing.T) {
 	dir := t.TempDir()
 	a := &application{history: store, server: &share.Server{}, settings: settings.Panel{Directory: dir}}
 	for i := 0; i < 8; i++ {
-		file := history.File{Name: fmt.Sprintf("项目资料-%d.zip", i), Path: fmt.Sprintf("/path/%d", i), Size: 1024}
+		file := history.File{Name: fmt.Sprintf("project-%d.zip", i), Path: fmt.Sprintf("/path/%d", i), Size: 1024}
+		// Exercise both title fonts with and without restriction tags.
+		if i%4 >= 2 {
+			file.Name = fmt.Sprintf("项目资料-%d.zip", i)
+		}
 		if i%2 == 0 {
 			file.Limits = history.ShareLimits{LifetimeHours: 36, MaxRequests: 5}
 		}
@@ -134,7 +138,7 @@ func TestWindowContentAlignment(t *testing.T) {
 				checkAlignment(t, "header right edge", right, gear.X+gear.W)
 				var firstCard, firstAction, firstRemove, firstStatus ui.Rect
 				for i, tab := range []struct{ name, action, remove string }{
-					{"共享文件", "添加共享", "从列表删除 项目资料-0.zip"},
+					{"共享文件", "添加共享", "从列表删除 project-0.zip"},
 					{"接收文件", "添加接收链接", "从列表删除 接收会话 8"},
 				} {
 					if err := v.Click(tab.name); err != nil {

@@ -5,8 +5,8 @@ import "github.com/egoist/mygo/ui"
 const (
 	transferCardRadius = 10
 	summaryHeight      = 20
-	// Reserve room for an optional icon beside the title.
-	TransferTitleHeight = 24
+	// Leave room for CJK fallback glyphs and the optional source icon.
+	TransferTitleHeight = 26
 )
 
 func TransferTitle(c *ui.Context, name string) ui.Element {
@@ -21,10 +21,12 @@ func SummaryRow(c *ui.Context) ui.Element {
 }
 
 func SummaryTag(c *ui.Context, label, hint string) {
-	const border, padding = 1, 1
+	const border = 1
 	t := c.Theme()
+	// Let the line box use the full space between the borders. MyGo
+	// expands a line to fit its tallest glyph even with FixedLineHeight.
 	ui.Text(c, label).SingleLine().TruncateMiddle().FontSize(12).FontWeight(600).
-		FixedLineHeight(summaryHeight-2*(padding+border)).Padding(padding, 6).
+		FixedLineHeight(summaryHeight-2*border).PaddingX(6).
 		TextColor(t.Text).Background(t.SurfacePressed).Border(border, t.Border).Radius(5).
 		Tooltip(hint).Shrink(1).MinWidth(0)
 }
@@ -47,7 +49,7 @@ func SummaryStatus(c *ui.Context, summary, hint, status string, active bool) {
 func TransferCard(c *ui.Context, showGlow bool, summary, actions, details func()) {
 	t := c.Theme()
 	border := t.Border
-	card := ui.Column(c).Gap(7).Padding(11, 14).Radius(transferCardRadius).Background(CardBackground(t))
+	card := ui.Column(c).Gap(7).Padding(10, 14).Radius(transferCardRadius).Background(CardBackground(t))
 	if showGlow {
 		transferActivityGlow(card, t)
 	}
@@ -57,7 +59,8 @@ func TransferCard(c *ui.Context, showGlow bool, summary, actions, details func()
 	}
 	card.Border(1, border).Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Gap(12).Children(func() {
-			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(summary)
+			// Center the visible text optically while keeping the controls centered.
+			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Bottom(1).Children(summary)
 			ui.Row(c).AlignItems(ui.Center).Gap(6).Shrink(0).Children(actions)
 		})
 		if details != nil {
