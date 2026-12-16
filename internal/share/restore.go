@@ -69,13 +69,8 @@ func (f *sharedFile) verifySource(file *os.File, info os.FileInfo, recovering bo
 	if err != nil {
 		return meta, waitingSource(err.Error())
 	}
-	// Steady-state checks only need metadata. Always sample on restart or
-	// reconnect, including when the OS has reused the previous file ID.
-	if !recovering && meta.Identity != "" && compareSource(f.share.File, meta).Kind == SourceOK {
-		return f.share.File, SourceStatus{Kind: SourceOK}
-	}
 	otherVolume := false
-	if f.link.VolumeID != "" {
+	if f.link.VolumeID != "" && (recovering || compareSource(f.share.File, meta).Kind != SourceOK) {
 		volume, relative, err := locateVolume(file.Name())
 		if err != nil {
 			return meta, waitingSource(err.Error())
@@ -85,6 +80,8 @@ func (f *sharedFile) verifySource(file *os.File, info os.FileInfo, recovering bo
 			return meta, waitingSource("未找到原来的存储卷。")
 		}
 	}
+	// A file can change while the drive is idle without a mount event.
+	// Sample each freshly opened descriptor, even with unchanged metadata.
 	digest, err := fingerprint(file, info)
 	if err != nil {
 		return meta, waitingSource(err.Error())

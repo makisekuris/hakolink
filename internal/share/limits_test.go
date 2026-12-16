@@ -95,7 +95,7 @@ func TestExpiryLetsAcceptedRequestFinish(t *testing.T) {
 		if got := linkRequest(s, "GET", f.LinkPath, "text/html"); got.Code != http.StatusNotFound {
 			t.Fatalf("expired landing page returned %d", got.Code)
 		}
-		if s.CheckedLinks(f.LinkPath) != nil {
+		if s.Links(f.LinkPath) != nil {
 			t.Fatal("expired link could still be copied")
 		}
 	}}, httptest.NewRequest("GET", f.LinkPath, nil))

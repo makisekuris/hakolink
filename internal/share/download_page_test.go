@@ -3,9 +3,31 @@ package share
 import (
 	"html"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 )
+
+func TestPageUsesSavedMetadataUntilDownloadChecksSource(t *testing.T) {
+	s := handlerServer(t)
+	path, original := addFile(t, s, "notes.txt", []byte("old"))
+	if err := os.WriteFile(path, []byte("new"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(path, original.ModifiedAt, original.ModifiedAt); err != nil {
+		t.Fatal(err)
+	}
+	// A new file read would detect the changed sample despite matching
+	// timestamps, identity and size. Neither browsing nor copying needs one.
+	page := linkRequest(s, http.MethodGet, original.LinkPath, "text/html")
+	if page.Code != 200 || !strings.Contains(page.Body.String(), original.Name) || len(s.Links(original.LinkPath)) != 1 {
+		t.Fatalf("expected a cached landing page: %d", page.Code)
+	}
+	out := linkRequest(s, http.MethodGet, original.LinkPath+"?download=1", "text/html")
+	if out.Code != 404 || len(s.store.Downloads(path)) != 0 || len(s.Links(original.LinkPath)) != 0 {
+		t.Fatalf("changed source accepted: %d", out.Code)
+	}
+}
 
 func TestDownloadPageAndFileResponses(t *testing.T) {
 	s := handlerServer(t)

@@ -56,6 +56,9 @@ func TestVolumeEventChecksOnlyAffectedShares(t *testing.T) {
 	if s.Links(first.LinkPath) != nil || len(s.Links(other.LinkPath)) == 0 {
 		t.Fatal("unmount affected the wrong files")
 	}
+	if got := linkRequest(s, "GET", first.LinkPath, "text/html"); got.Code != 200 || s.Links(first.LinkPath) != nil {
+		t.Fatal("viewing the page triggered a source check")
+	}
 	event.Mounted = true
 	s.VolumeChanged(event)
 	s.inFlight.Wait()

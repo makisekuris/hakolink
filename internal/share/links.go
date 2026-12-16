@@ -13,20 +13,6 @@ type Link struct {
 	URL     string
 }
 
-// CheckedLinks rechecks the source at the point where the owner uses a download
-// link. Receive links use their usual deadline check.
-func (s *Server) CheckedLinks(linkPath string) []Link {
-	if id, ok := strings.CutPrefix(linkPath, downloadPrefix); ok {
-		f := s.acquireDownload(id)
-		if f == nil {
-			return nil
-		}
-		defer s.releaseDownload(f)
-		s.checkSource(f)
-	}
-	return s.Links(linkPath)
-}
-
 // Links returns the last checked state without accessing the filesystem.
 func (s *Server) Links(linkPath string) []Link {
 	if !s.linkOpen(linkPath) {

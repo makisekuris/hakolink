@@ -18,6 +18,24 @@ import (
 const contentCheckInterval = 250 * time.Millisecond
 
 func (s *Server) serveDownload(out http.ResponseWriter, r *http.Request, id string) {
+	// Link previews and the browser landing page only need saved metadata.
+	// Do not pin a descriptor or wake a sleeping drive until a file request.
+	if r.Method == http.MethodGet && r.Header.Get("Range") == "" &&
+		r.URL.Query().Get("download") != "1" && acceptsHTML(r.Header.Values("Accept")) {
+		s.mu.Lock()
+		f := s.byKey[id]
+		if s.closed || !s.downloadOpen(f, time.Now()) {
+			s.mu.Unlock()
+			serveLinkNotFound(out, r, web.DownloadLink)
+			return
+		}
+		name, size := f.share.Name, f.share.Size
+		s.mu.Unlock()
+		setPrivateLinkHeaders(out.Header())
+		out.Header().Set("Vary", "Accept")
+		web.ServeDownloadPage(out, r, name, size)
+		return
+	}
 	f := s.acquireDownload(id)
 	if f == nil {
 		serveLinkNotFound(out, r, web.DownloadLink)
@@ -42,11 +60,6 @@ func (s *Server) serveDownload(out http.ResponseWriter, r *http.Request, id stri
 	}
 	out.Header().Add("Vary", "Accept")
 	out.Header().Set("X-Content-Type-Options", "nosniff")
-	if r.Method == http.MethodGet && r.Header.Get("Range") == "" &&
-		r.URL.Query().Get("download") != "1" && acceptsHTML(r.Header.Values("Accept")) {
-		web.ServeDownloadPage(out, r, f.share.Name, f.share.Size)
-		return
-	}
 	// A single send completes with one whole-file response, including on retry.
 	// Negotiate the landing page above using the client's original headers.
 	if f.share.Limits.SingleUse() && r.Header.Get("Range") != "" {

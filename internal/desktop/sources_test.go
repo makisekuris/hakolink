@@ -159,7 +159,7 @@ func TestPausedLinkAndDrainingSourceStates(t *testing.T) {
 	}
 }
 
-func TestDownloadDialogRechecksRemovedFile(t *testing.T) {
+func TestDownloadDialogUsesCachedLinksWithoutSourceChecks(t *testing.T) {
 	for _, stage := range []string{"open", "copy"} {
 		t.Run(stage, func(t *testing.T) {
 			store, err := history.Open("")
@@ -197,7 +197,7 @@ func TestDownloadDialogRechecksRemovedFile(t *testing.T) {
 				deadline := time.Now().Add(3 * time.Second)
 				for !ready() {
 					if time.Now().After(deadline) {
-						t.Fatalf("download check did not finish: %v", v.Texts())
+						t.Fatalf("link action did not finish: %v", v.Texts())
 					}
 					time.Sleep(time.Millisecond)
 					v.Frame()
@@ -206,20 +206,26 @@ func TestDownloadDialogRechecksRemovedFile(t *testing.T) {
 			open := "分享 / 复制 " + file.Name + " 的链接"
 			if stage == "copy" {
 				click(open)
-				waitFor(func() bool { return v.HasText(link.URL) })
+				if !v.HasText(link.URL) {
+					t.Fatalf("opening link dialog did not use cached server links: %v", v.Texts())
+				}
 			}
 			if err := os.Remove(path); err != nil {
 				t.Fatal(err)
 			}
 			if stage == "open" {
 				click(open)
+				if !v.HasText(link.URL) {
+					t.Fatalf("opening link dialog did not use cached server links: %v", v.Texts())
+				}
 			} else {
 				click("复制 127.0.0.1 的链接")
 			}
-			waitFor(func() bool { return a.problem.open })
-			if a.links.open || len(server.Links(file.LinkPath)) != 0 || v.Clipboard() != "" || !v.HasText(path) ||
-				!v.HasText(sharing.SourceReason(share.SourceStatus{Kind: share.SourceMissing})) {
-				t.Fatalf("checked %s action: %v, clipboard %q", stage, v.Texts(), v.Clipboard())
+			if stage == "copy" {
+				waitFor(func() bool { return v.Clipboard() == link.URL })
+			}
+			if !a.links.open || len(server.Links(file.LinkPath)) == 0 || (stage == "copy" && v.Clipboard() != link.URL) {
+				t.Fatalf("cached %s action: %v, clipboard %q", stage, v.Texts(), v.Clipboard())
 			}
 		})
 	}

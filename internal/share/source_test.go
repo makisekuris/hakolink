@@ -56,7 +56,7 @@ func TestSavedSourceAndExplicitSelection(t *testing.T) {
 		t.Fatalf("replacement link returned %d %q", out.Code, out.Body)
 	}
 	// A stale row click must not revoke another owner's newer selection.
-	if _, err := s.ShareSaved(old.File); err == nil || s.CheckedLinks(next.LinkPath) == nil {
+	if _, err := s.ShareSaved(old.File); err == nil || s.Links(next.LinkPath) == nil {
 		t.Fatalf("stale row toggle affected the new link: %v", err)
 	}
 	s.Revoke(next.ID)
@@ -82,13 +82,13 @@ func TestExplicitSelectionAfterInPlaceEdit(t *testing.T) {
 	if err != nil || next.ID == old.ID || next.Size != old.Size || next.Identity != old.Identity {
 		t.Fatalf("selection after an edit = %+v, %v", next, err)
 	}
-	if s.CheckedLinks(old.LinkPath) != nil || request(s, "HEAD", old.LinkPath, nil).Code != http.StatusNotFound {
+	if s.Links(old.LinkPath) != nil || request(s, "HEAD", old.LinkPath, nil).Code != http.StatusNotFound {
 		t.Fatal("old URL survived explicit selection of an edited file")
 	}
 }
 
-func TestCheckedLinksAndConditionalRequestsDetectChanges(t *testing.T) {
-	for _, action := range []string{"use link", "conditional HEAD", "range GET"} {
+func TestFileRequestsDetectChanges(t *testing.T) {
+	for _, action := range []string{"download", "conditional HEAD", "range GET"} {
 		t.Run(action, func(t *testing.T) {
 			s := handlerServer(t)
 			path, f := addFile(t, s, "local.txt", []byte("original"))
@@ -99,9 +99,9 @@ func TestCheckedLinksAndConditionalRequestsDetectChanges(t *testing.T) {
 				t.Fatal("render-time link lookup unexpectedly probed the file")
 			}
 			switch action {
-			case "use link":
-				if links := s.CheckedLinks(f.LinkPath); links != nil {
-					t.Fatalf("copy action returned stale URLs: %+v", links)
+			case "download":
+				if got := request(s, "GET", f.LinkPath, nil); got.Code != http.StatusNotFound {
+					t.Fatalf("download returned %d", got.Code)
 				}
 			case "conditional HEAD":
 				h := map[string]string{"If-Modified-Since": f.ModifiedAt.UTC().Format(http.TimeFormat)}
@@ -117,7 +117,7 @@ func TestCheckedLinksAndConditionalRequestsDetectChanges(t *testing.T) {
 				t.Fatal(err)
 			}
 			s.CheckSources()
-			if s.CheckedLinks(f.LinkPath) != nil || request(s, "GET", f.LinkPath, nil).Code != 404 || len(s.store.Downloads(path)) != 0 {
+			if s.Links(f.LinkPath) != nil || request(s, "GET", f.LinkPath, nil).Code != 404 || len(s.store.Downloads(path)) != 0 {
 				t.Fatal("restoring the original path revived a revoked URL or recorded a rejected request")
 			}
 		})
@@ -142,7 +142,7 @@ func TestTemporarySourceErrorRecoversSameURL(t *testing.T) {
 	if row := s.Snapshot()[0]; row.Revoked || row.Source.Kind != SourceUnavailable || row.Source.Detail == "" {
 		t.Fatalf("temporarily unavailable share = %+v", row)
 	}
-	if s.Links(f.LinkPath) != nil || s.CheckedLinks(f.LinkPath) != nil {
+	if s.Links(f.LinkPath) != nil {
 		t.Fatal("temporary source error left a copyable URL")
 	}
 	for _, method := range []string{"GET", "HEAD"} {
@@ -245,8 +245,8 @@ func TestEditOfDrainingDescriptorAbortsOnlyOldGeneration(t *testing.T) {
 		s.store.Files()[0].Completed != 0 || s.store.Files()[0].File != fresh.File {
 		t.Fatalf("old attempt after editing the draining descriptor = %+v, files = %+v", downloads, s.store.Files())
 	}
-	if _, err := handle.Stat(); !errors.Is(err, os.ErrClosed) || s.CheckedLinks(fresh.LinkPath) == nil {
-		t.Fatalf("old descriptor = %v, fresh links = %+v", err, s.CheckedLinks(fresh.LinkPath))
+	if _, err := handle.Stat(); !errors.Is(err, os.ErrClosed) || s.Links(fresh.LinkPath) == nil {
+		t.Fatalf("old descriptor = %v, fresh links = %+v", err, s.Links(fresh.LinkPath))
 	}
 }
 

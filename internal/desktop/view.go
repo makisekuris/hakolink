@@ -32,12 +32,7 @@ func (a *application) view(c *ui.Context) {
 	shares.Dialogs(c, files)
 	receiver.Dialogs(c)
 	if a.links.open && a.server != nil {
-		if a.links.file.Path != "" {
-			a.checkDownloadDialog(c)
-		}
-		if a.links.open {
-			a.shareLinks(c, a.server.Links)
-		}
+		a.shareLinks(c, a.server.Links)
 	}
 	if a.settings.Open {
 		a.settingsPanel(c)
@@ -64,7 +59,7 @@ func (a *application) sharingView() sharing.View {
 		Panel: &a.sharing, Server: a.currentServer, History: a.history, Window: a.window,
 		Report: a.report, CopyText: a.copyText,
 		ShowLinks: func(file share.Share) {
-			a.links = linkDialog{open: true, path: file.LinkPath, title: file.Name, file: file.File}
+			a.links = linkDialog{open: true, path: file.LinkPath, title: file.Name}
 		},
 	}
 }

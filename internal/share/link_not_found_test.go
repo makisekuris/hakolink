@@ -113,6 +113,10 @@ func TestLinkNotFoundRoutes(t *testing.T) {
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
+	// Browsing uses cached metadata. A file request discovers the deletion
+	// and retires this key before the following not-found checks.
+	download := linkRequest(s, http.MethodGet, file.LinkPath+"?download=1", "text/html")
+	checkLinkNotFound(t, download, http.MethodGet, web.DownloadLink, true)
 	for _, tc := range []struct {
 		path string
 		kind web.LinkKind
