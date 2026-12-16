@@ -152,6 +152,9 @@ func TestAutomaticServiceAndSavedPreferences(t *testing.T) {
 	if err := view.Click("设置"); err != nil {
 		t.Fatal(err)
 	}
+	if !view.HasText("暂停共享下载") || !view.HasText("结束接收链接") || !view.HasText("沿用原共享链接") {
+		t.Fatalf("service stop explanation is unclear: %v", view.Texts())
+	}
 	if _, err := os.Stat(prefsFile); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("opening settings wrote preferences: %v", err)
 	}
@@ -206,6 +209,11 @@ func TestAutomaticServiceAndSavedPreferences(t *testing.T) {
 	})
 	if next.server == nil || next.settings.Port != port || next.server.Port() == port || next.settings.Directory != nextDir {
 		t.Fatalf("new launch failed to preserve preferences through a port conflict: %+v", next)
+	}
+	restored := next.server.Snapshot()
+	if len(restored) != 1 || restored[0].ID != published.ID || restored[0].LinkPath != published.LinkPath ||
+		!restored[0].SharedAt.Equal(published.SharedAt) {
+		t.Fatalf("stopping the service did not preserve the shared link: %+v", restored)
 	}
 	nextView := ui.NewTester(next.view, 550, 420)
 	openReceive(nextView)

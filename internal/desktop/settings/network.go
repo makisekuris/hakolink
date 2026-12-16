@@ -66,7 +66,7 @@ func (v View) runningService(c *ui.Context, addresses []lan.Address) {
 			}
 		})
 	})
-	ui.Text(c, "停止服务会中断传输并使现有链接失效。重新启动时会再次查找网卡。").
+	ui.Text(c, "停止服务会暂停共享下载并结束接收链接。重新启动服务后会沿用原共享链接。").
 		FontSize(13).TextColor(c.Theme().TextMuted)
 	ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
 		serviceAddresses(c, primary)

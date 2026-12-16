@@ -50,7 +50,7 @@ func TestArchivedSourceWarningAndRecovery(t *testing.T) {
 	}
 	updates := make(chan func(), 2)
 	a := &application{history: store}
-	a.sharing.WatchSources(func(fn func()) { updates <- fn }, store.Files())
+	a.sharing.WatchSources(func(fn func()) { updates <- fn }, store.Files(), nil)
 	v := ui.NewTester(a.view, 550, 420)
 	toggle := "共享 " + file.Name
 	warning := "查看 " + file.Name + " 的源文件问题"

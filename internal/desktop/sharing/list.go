@@ -79,7 +79,9 @@ func (v View) file(c *ui.Context, file share.Share) {
 				return
 			}
 			if !link.open {
-				server.Revoke(file.ID)
+				if err := server.Revoke(file.ID); err != nil {
+					v.Report("无法关闭共享", err.Error())
+				}
 				return
 			}
 			v.publishShare(c.Services().Invalidate, func() (share.Share, error) {
@@ -97,11 +99,15 @@ func (p *Panel) fileLinkControl(file share.Share, running bool) fileLinkControl 
 	open := hasShareLink(file)
 	sharing := Published(file)
 	ready := file.Source.Kind == share.SourceOK || (p.sources == nil && file.Source.Kind == share.SourceUnchecked)
-	label, hint := "未共享", "开启共享并生成下载链接"
+	label, hint := "未共享", "重新开启共享后，持有原链接的人可以再次下载"
 	if sharing {
 		label, hint = "共享中", "关闭共享，已开始的下载可以继续"
 	} else if open {
-		label, hint = "已暂停", "暂时无法下载，点击可关闭共享"
+		if file.Source.Kind == share.SourceWaiting {
+			label, hint = "等待恢复", SourceReason(file.Source)
+		} else {
+			label, hint = "已暂停", "暂时无法下载，点击可关闭共享"
+		}
 	} else if reason := SourceReason(file.Source); reason != "" {
 		hint = reason
 	} else if !ready {

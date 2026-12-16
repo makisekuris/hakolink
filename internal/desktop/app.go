@@ -57,11 +57,17 @@ type application struct {
 func (a *application) windowReady(invalidate func()) {
 	if a.window != nil {
 		a.checkRelease()
-		a.sharing.WatchSources(a.window.Update, a.history.Files())
-		a.window.OnFocus(a.sharing.RefreshSources)
 	}
 	a.settings.LoadPreferences()
 	a.start(invalidate)
+	if a.window != nil {
+		var live []share.Share
+		if a.server != nil {
+			live = a.server.Snapshot()
+		}
+		a.sharing.WatchSources(a.window.Update, a.history.Files(), live)
+		a.window.OnFocus(a.sharing.RefreshSources)
+	}
 	invalidate()
 }
 

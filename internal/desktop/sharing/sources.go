@@ -27,9 +27,9 @@ var sourceProblemMark = ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" fill="n
 
 // WatchSources initializes the archived-source slots and starts the first
 // check. The callback must schedule work on the UI thread.
-func (p *Panel) WatchSources(update func(func()), saved []history.Summary) {
+func (p *Panel) WatchSources(update func(func()), saved []history.Summary, live []share.Share) {
 	p.sources = &archiveSources{update: update, visible: true, next: time.Now().Add(archiveCheckInterval)}
-	p.sources.merge(FilesByPath(saved, nil))
+	p.sources.merge(FilesByPath(saved, live))
 	p.sources.refresh()
 }
 
@@ -125,6 +125,11 @@ func WatchSharedSources(server *share.Server, done <-chan struct{}) {
 // SourceReason turns a source status into the explanation shown by the desktop.
 func SourceReason(status share.SourceStatus) string {
 	switch status.Kind {
+	case share.SourceWaiting:
+		if status.Detail != "" {
+			return status.Detail
+		}
+		return "正在等待源文件恢复。"
 	case share.SourceMissing:
 		return "原路径下找不到文件，文件可能已移动或删除。"
 	case share.SourceReplaced:
