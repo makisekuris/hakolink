@@ -22,7 +22,7 @@ func (s *Server) Share(path string) (Share, error) {
 
 // ShareWithLimits selects the current file at path and applies limits to a new
 // download generation. A live generation with the same source and limits is
-// returned unchanged; changing limits publishes a fresh URL.
+// returned unchanged. A new allowance for the same item keeps its URL.
 func (s *Server) ShareWithLimits(path string, limits history.ShareLimits) (Share, error) {
 	return s.shareFile(path, nil, limits)
 }
@@ -65,7 +65,7 @@ func (s *Server) shareFile(path string, saved *history.File, limits history.Shar
 			s.dropRef(f)
 			s.mu.Unlock()
 			if open {
-				if row.Source.Kind == SourceUnavailable {
+				if row.Source.Kind == SourceUnavailable || row.Source.Kind == SourceWaiting {
 					return Share{}, errors.New(row.Source.Detail)
 				}
 				if err := checkSavedSelection(saved, row.File); err != nil {
@@ -97,11 +97,7 @@ func (s *Server) publish(path string, saved *history.File, limits history.ShareL
 	if err != nil {
 		return Share{}, false, err
 	}
-	defer func() {
-		if row.ID == "" {
-			err = errors.Join(err, file.Close())
-		}
-	}()
+	defer func() { err = errors.Join(err, file.Close()) }()
 	meta, err := sourceMetadata(file, info)
 	if err != nil {
 		return Share{}, false, err
@@ -110,18 +106,23 @@ func (s *Server) publish(path string, saved *history.File, limits history.ShareL
 		return Share{}, false, err
 	}
 	meta.Limits = limits
-	safeName := strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) || r == '\\' {
-			return '_'
-		}
-		return r
-	}, meta.Name)
-	disposition := mime.FormatMediaType("attachment", map[string]string{"filename": safeName})
+	volume, relative, err := locateVolume(path)
+	if err != nil {
+		return Share{}, false, err
+	}
+	digest, err := fingerprint(file, info)
+	if err != nil {
+		return Share{}, false, err
+	}
 
 	s.historyMu.Lock()
 	defer s.historyMu.Unlock()
 	s.mu.Lock()
 	closed, current := s.closed, s.byPath[path]
+	id := rand.Text()
+	for s.files[id] != nil || s.byKey[id] != nil {
+		id = rand.Text()
+	}
 	s.mu.Unlock()
 	if closed {
 		return Share{}, false, net.ErrClosed
@@ -130,25 +131,47 @@ func (s *Server) publish(path string, saved *history.File, limits history.ShareL
 		return Share{}, true, nil
 	}
 	meta.SharedAt = time.Now()
-	if err := s.store.RecordShare(meta); err != nil {
+	link := history.Link{
+		ID: id, Enabled: true, SampleSHA256: digest, VolumeID: volume, RelativePath: relative,
+		Port: s.port, PreferredPort: s.preferredPort,
+	}
+	// The URL belongs to the item. An older transfer may still be finishing
+	// under a different in-memory generation with the same public key.
+	if old, ok := s.store.Lookup(path); ok && old.Link.ID != "" {
+		if matchesSource(old.File, meta, old.Link, digest) {
+			link.ID = old.Link.ID
+		} else if saved != nil {
+			return Share{}, false, fmt.Errorf("%q 与上次分享的文件版本不符", path)
+		}
+	}
+	if err := s.store.RecordShare(meta, link); err != nil {
 		return Share{}, false, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	id := rand.Text()
-	for s.files[id] != nil {
-		id = rand.Text()
-	}
 	if current != nil {
 		s.revoke(current)
 	}
-	row = Share{
-		File: meta, ID: id, LinkPath: downloadPrefix + id,
-		Active: []Transfer{}, Source: SourceStatus{Kind: SourceOK},
+	return s.addDownload(id, meta, link, 0, SourceStatus{Kind: SourceOK}), false, nil
+}
+
+// An idle link holds no descriptor, so it does not prevent ejecting its volume.
+func (s *Server) addDownload(id string, meta history.File, link history.Link, used uint64, source SourceStatus) Share {
+	safeName := strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || r == '\\' {
+			return '_'
+		}
+		return r
+	}, meta.Name)
+	disposition := mime.FormatMediaType("attachment", map[string]string{"filename": safeName})
+	row := Share{
+		File: meta, ID: id, LinkPath: downloadPrefix + link.ID,
+		UsedRequests: used, Active: []Transfer{}, Source: source,
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	f := &sharedFile{share: row, file: file, disposition: disposition, refs: 1, contentChanged: ctx, cancelReaders: cancel}
+	f := &sharedFile{share: row, link: link, disposition: disposition, refs: 1, contentChanged: ctx, cancelReaders: cancel}
 	s.files[id] = f
-	s.byPath[path] = f
-	return row, false, nil
+	s.byKey[link.ID] = f
+	s.byPath[meta.Path] = f
+	return row
 }

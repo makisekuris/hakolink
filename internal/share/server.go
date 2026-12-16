@@ -16,18 +16,20 @@ import (
 )
 
 type Server struct {
-	addresses    []lan.Address
-	port         uint16
-	bindFailures []error
-	http         *http.Server
-	serveDone    chan error
-	store        *history.Store
+	addresses     []lan.Address
+	port          uint16
+	preferredPort uint16
+	bindFailures  []error
+	http          *http.Server
+	serveDone     chan error
+	store         *history.Store
 
 	// Order publishing, removal and HTTP history writes across the store and
 	// the live links. Take historyMu before mu. Body writes only need mu.
 	historyMu sync.Mutex
 	mu        sync.Mutex
-	files     map[string]*sharedFile
+	files     map[string]*sharedFile // All generations, including those still draining.
+	byKey     map[string]*sharedFile // Only the current publication for each URL.
 	byPath    map[string]*sharedFile // Published links, including temporarily unavailable sources.
 	inbox     inbox
 	closed    bool
@@ -36,8 +38,8 @@ type Server struct {
 	closeErr  error
 }
 
-// Start binds all distinct local addresses on one port. Port zero requests an
-// OS-assigned port. A busy preferred port also selects an OS-assigned port.
+// Start reuses a published port when possible and verifies saved downloads
+// in the background. A changed preference overrides the previous port.
 func Start(addresses []lan.Address, port uint16, store *history.Store) (*Server, error) {
 	loopback := lan.Loopback()
 	seen := map[netip.Addr]bool{loopback.Prefix.Addr(): true}
@@ -53,17 +55,29 @@ func Start(addresses []lan.Address, port uint16, store *history.Store) (*Server,
 		}
 	}
 
-	bound, err := reservePort(candidates, port, listenIPv4)
+	saved := restorableLinks(store.Files(), time.Now())
+	var previous uint16
+	if len(saved) > 0 && saved[0].Link.PreferredPort == port {
+		previous = saved[0].Link.Port
+	}
+	bound, err := reservePort(candidates, port, previous, listenIPv4)
 	if err != nil {
 		return nil, err
 	}
 	s := &Server{
-		addresses:    bound.addresses,
-		port:         bound.port,
-		bindFailures: bound.failures,
-		store:        store,
-		files:        make(map[string]*sharedFile),
-		byPath:       make(map[string]*sharedFile),
+		addresses:     bound.addresses,
+		port:          bound.port,
+		preferredPort: port,
+		bindFailures:  bound.failures,
+		store:         store,
+		files:         make(map[string]*sharedFile),
+		byKey:         make(map[string]*sharedFile),
+		byPath:        make(map[string]*sharedFile),
+	}
+	for _, row := range saved {
+		s.addDownload(row.Link.ID, row.File, row.Link, row.UsedRequests, SourceStatus{
+			Kind: SourceWaiting, Detail: "正在校验源文件，校验通过后将自动恢复共享。",
+		})
 	}
 	s.http = &http.Server{
 		Handler:           http.HandlerFunc(s.serveHTTP),
@@ -73,6 +87,9 @@ func Start(addresses []lan.Address, port uint16, store *history.Store) (*Server,
 	s.serveDone = make(chan error, len(bound.listeners))
 	for _, listener := range bound.listeners {
 		go func() { s.serveDone <- s.http.Serve(listener) }()
+	}
+	if len(saved) > 0 {
+		go s.CheckSources()
 	}
 	return s, nil
 }
@@ -88,8 +105,8 @@ func (s *Server) Port() uint16 { return s.port }
 
 func (s *Server) BindFailures() []error { return slices.Clone(s.bindFailures) }
 
-// Close interrupts connections and waits for accepted requests and outstanding
-// file selections to release their descriptors. It is safe to call repeatedly.
+// Close preserves published downloads for the next launch. Upload links are
+// always scoped to this service instance.
 func (s *Server) Close() error {
 	s.closeOnce.Do(func() {
 		s.historyMu.Lock()

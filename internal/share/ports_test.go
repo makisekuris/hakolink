@@ -31,7 +31,7 @@ func TestDynamicPortRetriesReleaseEveryAttempt(t *testing.T) {
 		}
 		return listener, err
 	}
-	bound, err := reservePort([]lan.Address{second}, 0, listen)
+	bound, err := reservePort([]lan.Address{second}, 0, 0, listen)
 	if !errors.Is(err, syscall.EADDRINUSE) || len(bound.listeners) != 0 || len(locals) != maxDynamicPortAttempts {
 		t.Fatalf("after %d attempts: bound %+v, error %v", len(locals), bound, err)
 	}
@@ -54,7 +54,7 @@ func TestNonConflictBindErrors(t *testing.T) {
 		tries++
 		return listenIPv4(ip, port)
 	}
-	bound, err := reservePort([]lan.Address{unavailable}, 0, listen)
+	bound, err := reservePort([]lan.Address{unavailable}, 0, 0, listen)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +67,7 @@ func TestNonConflictBindErrors(t *testing.T) {
 	}
 
 	tries = 0
-	_, err = reservePort(nil, DefaultPort, func(netip.Addr, uint16) (*net.TCPListener, error) {
+	_, err = reservePort(nil, DefaultPort, 0, func(netip.Addr, uint16) (*net.TCPListener, error) {
 		tries++
 		return nil, syscall.EACCES
 	})

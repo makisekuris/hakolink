@@ -22,11 +22,15 @@ func TestRemoveArchivedShareConfirmation(t *testing.T) {
 	file := history.File{Name: name, Path: filepath.Join(root, "a", strings.Repeat("项目目录/", 60), name)}
 	other := history.File{Name: name, Path: filepath.Join(root, "b", name)}
 	for _, f := range []history.File{file, other} {
-		if err := store.RecordShare(f); err != nil {
+		if err := store.RecordShare(f, history.Link{}); err != nil {
 			t.Fatal(err)
 		}
 		done := history.Attempt{Status: history.Completed}
-		if err := store.Finish(store.Begin(f, done), f, done); err != nil {
+		id, err := store.Begin(f, done)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := store.Finish(id, f, done); err != nil {
 			t.Fatal(err)
 		}
 	}

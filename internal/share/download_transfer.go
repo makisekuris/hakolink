@@ -17,6 +17,7 @@ const (
 	downloadAccepted
 	downloadClosed
 	downloadBusy
+	downloadSaveFailed
 )
 
 // A response can still send bytes after removal without a history reservation.
@@ -45,7 +46,12 @@ func (s *Server) beginDownload(f *sharedFile, t *Transfer, userAgent string) dow
 	// An unlimited download accepted before removal can finish without
 	// recreating the history that the owner just deleted.
 	if !f.removed {
-		t.DownloadID = s.store.Begin(f.share.File, t.attempt(userAgent))
+		id, err := s.store.Begin(f.share.File, t.attempt(userAgent))
+		if err != nil {
+			log.Printf("保存下载次数失败（%v）", err)
+			return downloadSaveFailed
+		}
+		t.DownloadID = id
 		f.active = append(f.active, t)
 	}
 	if limits.MaxRequests > 1 {

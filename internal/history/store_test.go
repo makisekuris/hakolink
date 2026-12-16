@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -16,8 +17,15 @@ var epoch = time.Date(2026, 12, 7, 9, 0, 0, 0, time.UTC)
 
 func testFile() history.File {
 	return history.File{
-		Path: "/shared/example.bin", Name: "example.bin", Identity: "5:123", Size: 100,
+		Path: filepath.Join(os.TempDir(), "shared", "example.bin"), Name: "example.bin", Identity: "5:123", Size: 100,
 		CreatedAt: epoch, ModifiedAt: epoch.Add(time.Hour), SharedAt: epoch.Add(2 * time.Hour),
+	}
+}
+
+func testLink(id string) history.Link {
+	return history.Link{
+		ID: id, Enabled: true, SampleSHA256: strings.Repeat("a", 64),
+		VolumeID: "volume", RelativePath: "dir/example.bin", Port: 7355, PreferredPort: 7355,
 	}
 }
 
@@ -45,7 +53,10 @@ func open(t *testing.T, path string) *history.Store {
 
 func record(t *testing.T, store *history.Store, file history.File, a history.Attempt) string {
 	t.Helper()
-	id := store.Begin(file, startOf(a))
+	id, err := store.Begin(file, startOf(a))
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := store.Finish(id, file, a); err != nil {
 		t.Fatal(err)
 	}
@@ -59,14 +70,17 @@ func TestReopenResumeAndFreshDownload(t *testing.T) {
 		t.Fatalf("opening a missing store created its directory: %v", err)
 	}
 	file := testFile()
-	if err := store.RecordShare(file); err != nil {
+	if err := store.RecordShare(file, history.Link{}); err != nil {
 		t.Fatal(err)
 	}
 	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0600 {
 		t.Fatalf("private history file: %v, %v", info, err)
 	}
 	first := connection(1, 0, 50, history.Stopped)
-	id := store.Begin(file, startOf(first))
+	id, err := store.Begin(file, startOf(first))
+	if err != nil {
+		t.Fatal(err)
+	}
 	if rows := store.Downloads(file.Path); len(rows) != 0 {
 		t.Fatalf("received terminal records during Begin: %+v", rows)
 	}
@@ -80,7 +94,7 @@ func TestReopenResumeAndFreshDownload(t *testing.T) {
 	}
 	oldFile := file
 	file.SharedAt = file.SharedAt.Add(time.Hour)
-	if err := store.RecordShare(file); err != nil {
+	if err := store.RecordShare(file, history.Link{}); err != nil {
 		t.Fatal(err)
 	}
 	overlap := connection(2, 30, 35, history.Interrupted)
@@ -205,7 +219,10 @@ func TestAmbiguousAndSimultaneousRetries(t *testing.T) {
 	t.Run("fresh overlapping connection in progress", func(t *testing.T) {
 		store := open(t, "")
 		a := record(t, store, file, connection(1, 0, 50, history.Interrupted))
-		b := store.Begin(file, startOf(connection(2, 0, 0, history.Interrupted)))
+		b, err := store.Begin(file, startOf(connection(2, 0, 0, history.Interrupted)))
+		if err != nil {
+			t.Fatal(err)
+		}
 		c := record(t, store, file, connection(3, 25, 5, history.Completed))
 		if a == b || a == c || b == c {
 			t.Fatal("retry was attributed despite an overlapping active connection")
@@ -219,7 +236,14 @@ func TestAmbiguousAndSimultaneousRetries(t *testing.T) {
 		ids := make(chan string, count)
 		var wg sync.WaitGroup
 		for range count {
-			wg.Go(func() { ids <- store.Begin(file, startOf(a)) })
+			wg.Go(func() {
+				id, err := store.Begin(file, startOf(a))
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				ids <- id
+			})
 		}
 		wg.Wait()
 		close(ids)
@@ -242,15 +266,18 @@ func TestAmbiguousAndSimultaneousRetries(t *testing.T) {
 func TestOlderDownloadDoesNotReplaceLatestFile(t *testing.T) {
 	store := open(t, "")
 	old := testFile()
-	if err := store.RecordShare(old); err != nil {
+	if err := store.RecordShare(old, history.Link{}); err != nil {
 		t.Fatal(err)
 	}
 	a := connection(1, 0, 20, history.Stopped)
-	id := store.Begin(old, startOf(a))
+	id, err := store.Begin(old, startOf(a))
+	if err != nil {
+		t.Fatal(err)
+	}
 	latest := old
 	latest.Identity = "5:124"
 	latest.SharedAt = old.SharedAt.Add(time.Hour)
-	if err := store.RecordShare(latest); err != nil {
+	if err := store.RecordShare(latest, history.Link{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.Finish(id, old, a); err != nil {
@@ -275,7 +302,7 @@ func TestShareLimitsAndRequestStatusAcrossRestart(t *testing.T) {
 	}
 	limits := history.ShareLimits{LifetimeHours: 36, MaxRequests: 5}
 	row.File.Limits = limits
-	if err := store.RecordShare(row.File); err != nil {
+	if err := store.RecordShare(row.File, history.Link{}); err != nil {
 		t.Fatal(err)
 	}
 	record(t, store, row.File, connection(1, 0, 0, history.Interrupted))
@@ -284,10 +311,13 @@ func TestShareLimitsAndRequestStatusAcrossRestart(t *testing.T) {
 		t.Fatalf("reopened share with an interrupted request = %+v", got)
 	}
 	pending := connection(2, 0, 0, history.Interrupted)
-	id := store.Begin(row.File, startOf(pending))
+	id, err := store.Begin(row.File, startOf(pending))
+	if err != nil {
+		t.Fatal(err)
+	}
 	renewed := row.File
 	renewed.SharedAt = row.File.SharedAt.Add(time.Hour)
-	if err := store.RecordShare(renewed); err != nil {
+	if err := store.RecordShare(renewed, history.Link{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.Finish(id, row.File, pending); err != nil {
@@ -335,8 +365,14 @@ func TestRemoveArchivedFileAndItsReservations(t *testing.T) {
 	keepID := record(t, store, other, a)
 	store = open(t, path)
 	resume := connection(2, 50, 50, history.Completed)
-	obsolete := store.Begin(file, startOf(resume))
-	keep := store.Begin(other, startOf(resume))
+	obsolete, err := store.Begin(file, startOf(resume))
+	if err != nil {
+		t.Fatal(err)
+	}
+	keep, err := store.Begin(other, startOf(resume))
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := store.Remove(file.Path); err != nil {
 		t.Fatal(err)
 	}
@@ -363,7 +399,7 @@ func TestSaveFailureRollsBackShareAndRetriesTerminalAttempt(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "history.json")
 	store := open(t, path)
 	old := testFile()
-	if err := store.RecordShare(old); err != nil {
+	if err := store.RecordShare(old, history.Link{}); err != nil {
 		t.Fatal(err)
 	}
 	initialRevision := store.Revision()
@@ -378,7 +414,7 @@ func TestSaveFailureRollsBackShareAndRetriesTerminalAttempt(t *testing.T) {
 	other := latest
 	other.Path += ".other"
 	for _, f := range []history.File{latest, other} {
-		if err := store.RecordShare(f); err == nil {
+		if err := store.RecordShare(f, history.Link{}); err == nil {
 			t.Fatal("failed share was accepted")
 		}
 	}
@@ -386,7 +422,10 @@ func TestSaveFailureRollsBackShareAndRetriesTerminalAttempt(t *testing.T) {
 		t.Fatalf("failed selections changed the directory: %+v", got)
 	}
 	a := connection(1, 0, 27, history.Interrupted)
-	id := store.Begin(old, startOf(a))
+	id, err := store.Begin(old, startOf(a))
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := store.Finish(id, old, a); err == nil || store.Err() == nil || store.Revision() == initialRevision {
 		t.Fatalf("disk failure was not reported: %v", err)
 	}
@@ -402,11 +441,238 @@ func TestSaveFailureRollsBackShareAndRetriesTerminalAttempt(t *testing.T) {
 	if err := os.Rename(path+".backup", path); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.RecordShare(latest); err != nil || store.Err() != nil {
+	if err := store.RecordShare(latest, history.Link{}); err != nil || store.Err() != nil {
 		t.Fatalf("retry did not clear the saved error: %v, %v", err, store.Err())
 	}
 	reopened := open(t, path)
 	if got := reopened.Downloads(old.Path); len(got) != 1 || got[0].ID != id || got[0].Attempts[0] != a {
 		t.Fatalf("retry omitted the pending terminal attempt: %+v", got)
+	}
+}
+
+func TestLinkPersistsLookupAndAdmission(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "history.json")
+	store := open(t, path)
+	file := testFile()
+	file.Limits.MaxRequests = 2
+	link := testLink("stable-link")
+	if err := store.RecordShare(file, link); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := store.Lookup(file.Path); !ok || got.File != file || got.Link != link || got.UsedRequests != 0 {
+		t.Fatalf("lookup = %+v, %v", got, ok)
+	}
+	first, err := store.Begin(file, startOf(connection(1, 0, 0, history.Interrupted)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := store.Files()[0]; got.UsedRequests != 1 || got.Link != link {
+		t.Fatalf("first admission = %+v", got)
+	}
+	if err := store.Finish(first, file, connection(1, 0, 0, history.Interrupted)); err != nil {
+		t.Fatal(err)
+	}
+	second, err := store.Begin(file, startOf(connection(2, 0, 0, history.Completed)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := store.Files()[0]
+	if row.UsedRequests != 2 || row.Link.Enabled || row.Link.ID != link.ID {
+		t.Fatalf("exhausted admission = %+v", row)
+	}
+	if _, err := store.Begin(file, startOf(connection(3, 0, 0, history.Completed))); err == nil {
+		t.Fatal("exhausted link accepted another request")
+	}
+	if err := store.Finish(second, file, connection(2, 0, 0, history.Completed)); err != nil {
+		t.Fatal(err)
+	}
+	reopened := open(t, path)
+	if got := reopened.Files()[0]; got.Link != row.Link || got.UsedRequests != 2 {
+		t.Fatalf("reopened exhausted link = %+v", got)
+	}
+}
+
+func TestSingleUseAdmissionRefundAndRevocation(t *testing.T) {
+	store := open(t, "")
+	file := testFile()
+	file.Limits.MaxRequests = 1
+	link := testLink("single-link")
+	if err := store.RecordShare(file, link); err != nil {
+		t.Fatal(err)
+	}
+	first, err := store.Begin(file, startOf(connection(1, 0, 0, history.Interrupted)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := store.Files()[0]; got.UsedRequests != 1 || got.Link != link {
+		t.Fatalf("single-use reservation = %+v", got)
+	}
+	if err := store.Finish(first, file, connection(1, 0, 0, history.Interrupted)); err != nil {
+		t.Fatal(err)
+	}
+	if got := store.Files()[0]; got.UsedRequests != 0 || got.Link != link {
+		t.Fatalf("single-use refund = %+v", got)
+	}
+	second, err := store.Begin(file, startOf(connection(2, 0, 0, history.Stopped)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Revoke(file, link.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Finish(second, file, connection(2, 0, 0, history.Stopped)); err != nil {
+		t.Fatal(err)
+	}
+	if got := store.Files()[0]; got.UsedRequests != 0 || got.Link.Enabled {
+		t.Fatalf("revoked single-use link was re-enabled = %+v", got)
+	}
+	if err := store.Revoke(file, link.ID); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRevokeAndRefreshSourceKeepHistory(t *testing.T) {
+	store := open(t, "")
+	file := testFile()
+	link := testLink("refresh-link")
+	if err := store.RecordShare(file, link); err != nil {
+		t.Fatal(err)
+	}
+	a := connection(1, 0, 10, history.Completed)
+	if id := record(t, store, file, a); id == "" {
+		t.Fatal("empty record ID")
+	}
+	updated := file
+	updated.Identity = "5:999"
+	updated.Size = 120
+	updated.ModifiedAt = updated.ModifiedAt.Add(time.Minute)
+	if err := store.RefreshSource(file.Path, updated); err != nil {
+		t.Fatal(err)
+	}
+	got, ok := store.Lookup(file.Path)
+	if !ok || got.File.Name != updated.Name || got.File.Identity != updated.Identity || got.File.Size != updated.Size ||
+		!got.File.ModifiedAt.Equal(updated.ModifiedAt) || got.File.SharedAt != file.SharedAt || got.Link != link ||
+		got.Completed != 1 || got.BytesSent != a.BytesSent {
+		t.Fatalf("refreshed source = %+v", got)
+	}
+	stale := updated
+	stale.SharedAt = stale.SharedAt.Add(time.Hour)
+	if err := store.Revoke(stale, link.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := store.Files()[0]; !got.Link.Enabled {
+		t.Fatal("stale revoke changed current link")
+	}
+	if err := store.Revoke(updated, link.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := store.Files()[0]; got.Link != (history.Link{ID: link.ID, Enabled: false, SampleSHA256: link.SampleSHA256, VolumeID: link.VolumeID, RelativePath: link.RelativePath, Port: link.Port, PreferredPort: link.PreferredPort}) {
+		t.Fatalf("revoked link = %+v", got.Link)
+	}
+	if err := store.RefreshSource(file.Path, stale); err == nil {
+		t.Fatal("stale source refresh succeeded")
+	}
+}
+
+func TestLinkValidationAndLegacyRecords(t *testing.T) {
+	store := open(t, "")
+	legacy := history.File{Path: "relative/legacy.bin"}
+	if err := store.RecordShare(legacy, history.Link{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.RecordShare(testFile(), history.Link{ID: "unsafe/link", SampleSHA256: strings.Repeat("a", 64)}); err == nil {
+		t.Fatal("unsafe link key was accepted")
+	}
+	if err := store.RecordShare(testFile(), history.Link{ID: "missing-hash"}); err == nil {
+		t.Fatal("incomplete link was accepted")
+	}
+}
+
+func TestRemountMovesHistoryWithoutOverwritingAnotherItem(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "history.json")
+	store := open(t, path)
+	file := testFile()
+	file.Limits.MaxRequests = 3
+	link := testLink("original-link")
+	if err := store.RecordShare(file, link); err != nil {
+		t.Fatal(err)
+	}
+	id := record(t, store, file, connection(1, 0, 100, history.Completed))
+	moved := file
+	moved.Path = filepath.Join(t.TempDir(), file.Name)
+	if err := store.RecordShare(moved, testLink("other-link")); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.RefreshSource(file.Path, moved); err == nil || len(store.Files()) != 2 {
+		t.Fatal("remount overwrote an existing item")
+	}
+	if err := store.Remove(moved.Path); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.RefreshSource(file.Path, moved); err != nil {
+		t.Fatal(err)
+	}
+	reopened := open(t, path)
+	row, ok := reopened.Lookup(moved.Path)
+	if !ok || len(reopened.Files()) != 1 || row.Link != link || !row.File.SharedAt.Equal(file.SharedAt) || row.UsedRequests != 1 {
+		t.Fatalf("moved share: %+v", row)
+	}
+	if downloads := reopened.Downloads(moved.Path); len(downloads) != 1 || downloads[0].ID != id || downloads[0].File.Path != moved.Path {
+		t.Fatalf("moved downloads: %+v", downloads)
+	}
+}
+
+func TestLateSingleUseCompletionDoesNotAffectReenabledLink(t *testing.T) {
+	store := open(t, "")
+	file := testFile()
+	file.Limits.MaxRequests = 1
+	link := testLink("once")
+	if err := store.RecordShare(file, link); err != nil {
+		t.Fatal(err)
+	}
+	a := connection(1, 0, 100, history.Completed)
+	id, err := store.Begin(file, startOf(a))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.RecordShare(file, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Finish(id, file, a); err != nil {
+		t.Fatal(err)
+	}
+	if row := store.Files()[0]; row.Link != link || row.UsedRequests != 0 || row.Completed != 1 {
+		t.Fatalf("old transfer consumed the new allowance: %+v", row)
+	}
+}
+
+func TestOpenRejectsMalformedPersistedLinkState(t *testing.T) {
+	cases := []struct {
+		name string
+		json string
+	}{
+		{
+			name: "relative source path",
+			json: `{"relative":{"file":{"path":"relative","size":1},"link":{"id":"safe","sampleSHA256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}}`,
+		},
+		{
+			name: "invalid sample",
+			json: `{"/absolute":{"file":{"path":"/absolute","size":1},"link":{"id":"safe","sampleSHA256":"not-a-sha"}}}`,
+		},
+		{
+			name: "count above limit",
+			json: `{"/absolute":{"file":{"path":"/absolute","limits":{"maxRequests":1}},"usedRequests":2}}`,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "history.json")
+			if err := os.WriteFile(path, []byte(tc.json), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := history.Open(path); err == nil {
+				t.Fatal("malformed history was accepted")
+			}
+		})
 	}
 }

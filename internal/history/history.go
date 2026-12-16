@@ -34,6 +34,23 @@ type File struct {
 	Limits     ShareLimits `json:"limits,omitzero"`
 }
 
+// Link is the durable identity and source information for a published
+// download link.  A zero Link identifies an archived record created before
+// published links were persisted.
+//
+// Link remains present after a link is revoked, expires, or exhausts its
+// allowance. Enabled controls whether the link may accept a new request;
+// the other fields keep the URL identity stable across restarts.
+type Link struct {
+	ID            string `json:"id"`
+	Enabled       bool   `json:"enabled"`
+	SampleSHA256  string `json:"sampleSHA256"`
+	VolumeID      string `json:"volumeID"`
+	RelativePath  string `json:"relativePath"`
+	Port          uint16 `json:"port"`
+	PreferredPort uint16 `json:"preferredPort"`
+}
+
 func (f File) sameVersion(other File) bool {
 	return f.Path == other.Path && f.Identity == other.Identity && f.Size == other.Size &&
 		f.CreatedAt.Equal(other.CreatedAt) && f.ModifiedAt.Equal(other.ModifiedAt)
@@ -93,6 +110,7 @@ func (d *Download) coversOffset(offset int64) bool {
 
 type Summary struct {
 	File         File
+	Link         Link
 	HasRequests  bool   // Includes interrupted attempts that sent zero bytes.
 	UsedRequests uint64 // Consumed from the latest link's allowance.
 	Completed    uint64
@@ -101,10 +119,18 @@ type Summary struct {
 
 type fileHistory struct {
 	File         File        `json:"file"`
+	Link         Link        `json:"link,omitzero"`
 	Downloads    []*Download `json:"downloads,omitempty"`
 	UsedRequests uint64      `json:"usedRequests,omitempty"`
 	completed    uint64
 	bytesSent    uint64
+}
+
+func (f *fileHistory) summary() Summary {
+	return Summary{
+		File: f.File, Link: f.Link, HasRequests: len(f.Downloads) > 0,
+		UsedRequests: f.UsedRequests, Completed: f.completed, BytesSent: f.bytesSent,
+	}
 }
 
 // All derived counters can be rebuilt from the terminal attempts on disk.

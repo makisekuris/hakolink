@@ -20,11 +20,12 @@ const (
 	SourceReplaced
 	SourceModified
 	SourceUnavailable
+	SourceWaiting
 )
 
 type SourceStatus struct {
 	Kind   SourceKind
-	Detail string // Local filesystem error for SourceUnavailable.
+	Detail string // Local explanation for an unavailable or waiting source.
 }
 
 var errNotRegular = errors.New("不是普通文件")
@@ -129,22 +130,47 @@ func (s *Server) checkSource(f *sharedFile) (bool, SourceKind) {
 	defer f.checkMu.Unlock()
 	s.mu.Lock()
 	open := s.downloadOpen(f, time.Now())
+	if f.file == nil {
+		kind := f.share.Source.Kind
+		s.mu.Unlock()
+		if !open {
+			return false, kind
+		}
+		return s.openSource(f, kind == SourceWaiting)
+	}
+	if f.share.Source.Kind == SourceWaiting {
+		// Accepted requests have to release the previous descriptor first.
+		s.mu.Unlock()
+		return open, SourceWaiting
+	}
 	s.mu.Unlock()
 	held, status := f.inspectContent()
+	if open && status.Kind == SourceUnavailable {
+		// A stale descriptor can stay unreadable even after a remount.
+		status = waitingSource(status.Detail)
+	}
 	if open && status.Kind == SourceOK {
-		path, current, err := openRegularSource(f.share.Path)
+		path, current, err := openRegularSource(f.file.Name())
 		switch {
 		case err != nil:
 			status = sourcePathError(err)
 			if status.Kind == SourceUnavailable && sourceDeletePending(f.file, err) {
 				status = SourceStatus{Kind: SourceMissing}
 			}
+			if status.Kind == SourceMissing && f.volumeUnavailable() {
+				status = waitingSource("原文件所在的存储位置不可用。")
+			}
 		default:
 			switch {
 			case !os.SameFile(held, current):
 				status = SourceStatus{Kind: SourceReplaced}
-			case !f.sameContent(current):
+				if f.volumeUnavailable() {
+					status = waitingSource("原文件所在的存储位置不可用。")
+				}
+			case current.Size() != f.share.Size:
 				status = SourceStatus{Kind: SourceModified}
+			case !current.ModTime().Equal(f.share.ModifiedAt):
+				status = timestampChanged
 			}
 			if err := path.Close(); err != nil && status.Kind == SourceOK {
 				status = SourceStatus{Kind: SourceUnavailable, Detail: err.Error()}
@@ -152,7 +178,19 @@ func (s *Server) checkSource(f *sharedFile) (bool, SourceKind) {
 		}
 	}
 	s.mu.Lock()
+	if f.share.Source.Kind == SourceWaiting {
+		// A reader detected a write during the path check.
+		status = f.share.Source
+	}
 	s.applySource(f, status)
+	// With no other reader, recheck a timestamp change in this request.
+	// Otherwise let accepted readers finish or abort before replacing the handle.
+	if status.Kind == SourceWaiting && f.refs == 2 && s.downloadOpen(f, time.Now()) {
+		s.closeErr = errors.Join(s.closeErr, f.file.Close())
+		f.file = nil
+		s.mu.Unlock()
+		return s.openSource(f, true)
+	}
 	defer s.mu.Unlock()
 	return s.downloadOpen(f, time.Now()), f.share.Source.Kind
 }
@@ -171,9 +209,7 @@ func (s *Server) checkDownloadContent(f *sharedFile) bool {
 	return false
 }
 
-func (f *sharedFile) sameContent(info os.FileInfo) bool {
-	return info.Size() == f.share.Size && info.ModTime().Equal(f.share.ModifiedAt)
-}
+var timestampChanged = SourceStatus{Kind: SourceWaiting, Detail: "修改时间已变化，正在重新校验文件。"}
 
 func (f *sharedFile) inspectContent() (os.FileInfo, SourceStatus) {
 	if f.contentChanged.Err() != nil {
@@ -183,8 +219,11 @@ func (f *sharedFile) inspectContent() (os.FileInfo, SourceStatus) {
 	if err != nil {
 		return nil, SourceStatus{Kind: SourceUnavailable, Detail: err.Error()}
 	}
-	if !f.sameContent(held) {
+	if held.Size() != f.share.Size {
 		return held, SourceStatus{Kind: SourceModified}
+	}
+	if !held.ModTime().Equal(f.share.ModifiedAt) {
+		return held, timestampChanged
 	}
 	return held, SourceStatus{Kind: SourceOK}
 }
@@ -192,6 +231,9 @@ func (f *sharedFile) inspectContent() (os.FileInfo, SourceStatus) {
 // applySource runs under s.mu. A confirmed content change interrupts readers
 // even if the path had already been removed, replaced, or explicitly revoked.
 func (s *Server) applySource(f *sharedFile, status SourceStatus) {
+	if status.Kind == SourceWaiting && f.file != nil {
+		f.cancelReaders()
+	}
 	if f.share.Revoked && status.Kind != SourceModified {
 		return
 	}
@@ -199,8 +241,8 @@ func (s *Server) applySource(f *sharedFile, status SourceStatus) {
 	switch status.Kind {
 	case SourceModified:
 		f.cancelReaders()
-		s.revoke(f)
+		s.retire(f)
 	case SourceMissing, SourceReplaced:
-		s.revoke(f)
+		s.retire(f)
 	}
 }

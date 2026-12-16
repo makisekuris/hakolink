@@ -3,6 +3,7 @@ package share
 import (
 	"context"
 	"errors"
+	"log"
 	"os"
 	"slices"
 	"strings"
@@ -36,7 +37,8 @@ type Share struct {
 
 type sharedFile struct {
 	share       Share
-	file        *os.File
+	file        *os.File // Held only by checks and accepted requests.
+	link        history.Link
 	disposition string
 	active      []*Transfer
 	// Path checks for this generation apply in order. Readers watch contentChanged
@@ -70,18 +72,37 @@ func (s *Server) Remove(path string) error {
 	return nil
 }
 
-// Revoke rejects new requests immediately. Accepted requests keep their handle.
-func (s *Server) Revoke(id string) {
+// Revoke also cancels a pending restore. Leave the switch on if the owner
+// needs to retry a failed save.
+func (s *Server) Revoke(id string) error {
+	s.historyMu.Lock()
+	defer s.historyMu.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if f := s.files[id]; f != nil {
+	if f := s.files[id]; f != nil && !f.share.Revoked {
+		if err := s.store.Revoke(f.share.File, f.link.ID); err != nil {
+			return err
+		}
 		s.revoke(f)
+	}
+	return nil
+}
+
+// retire permanently closes a link on expiry or a confirmed source change.
+// A failed history write cannot make that source safe to serve.
+func (s *Server) retire(f *sharedFile) {
+	if !f.share.Revoked {
+		s.revoke(f)
+		if err := s.store.Revoke(f.share.File, f.link.ID); err != nil {
+			log.Printf("保存共享链接失效状态失败（%v）", err)
+		}
 	}
 }
 
 func (s *Server) revoke(f *sharedFile) {
 	if !f.share.Revoked {
 		f.share.Revoked = true
+		delete(s.byKey, f.link.ID)
 		delete(s.byPath, f.share.Path)
 		s.dropRef(f)
 	}
@@ -92,9 +113,13 @@ func (s *Server) dropRef(f *sharedFile) {
 	f.refs--
 	if f.refs == 0 {
 		delete(s.files, f.share.ID)
+	}
+	// The link itself does not keep the disk busy between downloads.
+	if f.file != nil && (f.refs == 0 || (f.refs == 1 && !f.share.Revoked)) {
 		if err := f.file.Close(); err != nil {
 			s.closeErr = errors.Join(s.closeErr, err)
 		}
+		f.file = nil
 	}
 }
 
@@ -113,8 +138,8 @@ func (s *Server) downloadOpen(f *sharedFile, now time.Time) bool {
 	if f == nil || f.share.Revoked {
 		return false
 	}
-	if hours := f.share.Limits.LifetimeHours; hours > 0 && !now.Before(f.share.SharedAt.Add(time.Duration(hours)*time.Hour)) {
-		s.revoke(f)
+	if expired(f.share.File, now) {
+		s.retire(f)
 		return false
 	}
 	return true
@@ -125,7 +150,7 @@ func (s *Server) downloadOpen(f *sharedFile, now time.Time) bool {
 func (s *Server) acquireDownload(id string) *sharedFile {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	f := s.files[id]
+	f := s.byKey[id]
 	if s.closed || !s.downloadOpen(f, time.Now()) {
 		return nil
 	}

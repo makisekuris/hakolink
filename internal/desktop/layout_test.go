@@ -118,7 +118,7 @@ func TestWindowContentAlignment(t *testing.T) {
 		if i%2 == 0 {
 			file.Limits = history.ShareLimits{LifetimeHours: 36, MaxRequests: 5}
 		}
-		if err := store.RecordShare(file); err != nil {
+		if err := store.RecordShare(file, history.Link{}); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := a.server.OpenReceive(share.ReceiveOptions{Directory: dir, MaxBytes: 1024}); err != nil {

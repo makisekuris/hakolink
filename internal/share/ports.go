@@ -25,13 +25,19 @@ type portListeners struct {
 
 type listenFunc func(netip.Addr, uint16) (*net.TCPListener, error)
 
-func reservePort(candidates []lan.Address, port uint16, listen listenFunc) (portListeners, error) {
-	attempts := maxDynamicPortAttempts
-	if port != 0 {
-		attempts++
+func reservePort(candidates []lan.Address, preferred, previous uint16, listen listenFunc) (portListeners, error) {
+	// Try the published port before falling back to the preference and then
+	// to an OS-assigned port. Either fixed port may be absent.
+	var attempts []uint16
+	if previous != 0 && previous != preferred {
+		attempts = append(attempts, previous)
 	}
+	if preferred != 0 {
+		attempts = append(attempts, preferred)
+	}
+	attempts = append(attempts, make([]uint16, maxDynamicPortAttempts)...)
 	var lastConflict error
-	for range attempts {
+	for _, port := range attempts {
 		bound, err := bindPort(candidates, port, listen)
 		if err == nil {
 			return bound, nil
@@ -44,7 +50,6 @@ func reservePort(candidates []lan.Address, port uint16, listen listenFunc) (port
 			return portListeners{}, errors.Join(err, closeErr)
 		}
 		lastConflict = err
-		port = 0
 	}
 	return portListeners{}, fmt.Errorf("无法为所有监听地址分配同一端口：%w", lastConflict)
 }

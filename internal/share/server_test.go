@@ -35,7 +35,7 @@ func handlerServer(t *testing.T) *Server {
 	t.Helper()
 	s := &Server{
 		addresses: []lan.Address{lan.Loopback()}, port: 8000, store: memoryStore(t),
-		files: make(map[string]*sharedFile), byPath: make(map[string]*sharedFile),
+		files: make(map[string]*sharedFile), byKey: make(map[string]*sharedFile), byPath: make(map[string]*sharedFile),
 	}
 	t.Cleanup(func() {
 		for _, f := range s.Snapshot() {
@@ -187,7 +187,6 @@ func TestRevokeDrainsActiveReader(t *testing.T) {
 	s := handlerServer(t)
 	data := bytes.Repeat([]byte("abcdefgh"), 1<<16)
 	path, f := addFile(t, s, "shared.bin", data)
-	handle := s.files[f.ID].file
 	w := &pausedWriter{ResponseRecorder: httptest.NewRecorder(), paused: make(chan struct{}), proceed: make(chan struct{})}
 	r := httptest.NewRequest("GET", f.LinkPath, nil)
 	r.RemoteAddr = "10.1.2.3:9632"
@@ -206,6 +205,7 @@ func TestRevokeDrainsActiveReader(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("response stalled before its second write")
 	}
+	handle := s.files[f.ID].file
 	row := s.Snapshot()[0]
 	if len(row.Active) != 1 || row.Active[0].IP != "10.1.2.3" || row.Active[0].StartedAt.IsZero() ||
 		row.BytesSent == 0 || row.Active[0].BytesSent != row.BytesSent || row.Active[0].TotalBytes != uint64(len(data)) ||
@@ -349,7 +349,6 @@ func TestCloseInterruptsActiveConnection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handle := s.files[f.ID].file
 	u, err := url.Parse(s.Links(f.LinkPath)[0].URL)
 	if err != nil {
 		t.Fatal(err)
@@ -369,6 +368,9 @@ func TestCloseInterruptsActiveConnection(t *testing.T) {
 	if err != nil || response.StatusCode != 200 {
 		t.Fatalf("download response = %v, %v", response, err)
 	}
+	s.mu.Lock()
+	handle := s.files[f.ID].file
+	s.mu.Unlock()
 	s.Revoke(f.ID)
 	if rows := s.Snapshot(); len(rows) != 1 || len(rows[0].Active) != 1 {
 		t.Fatalf("active reader before shutdown = %+v", rows)

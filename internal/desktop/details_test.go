@@ -23,7 +23,7 @@ func TestArchivedFileDrawer(t *testing.T) {
 		Path: "/" + strings.Repeat("项目资料/", 14) + "归档.pdf", Name: "归档.pdf",
 		Size: 4096, ModifiedAt: started.Add(-time.Hour), SharedAt: started,
 	}
-	if err := store.RecordShare(meta); err != nil {
+	if err := store.RecordShare(meta, history.Link{}); err != nil {
 		t.Fatal(err)
 	}
 	record := func(minute int, offset int64, sent uint64, status history.Status) {
@@ -33,7 +33,11 @@ func TestArchivedFileDrawer(t *testing.T) {
 			IP: "192.168.1.8", UserAgent: "阅读器", StartedAt: start, EndedAt: start.Add(time.Second),
 			BytesSent: sent, TotalBytes: uint64(meta.Size - offset), Offset: offset, Status: status,
 		}
-		if err := store.Finish(store.Begin(meta, attempt), meta, attempt); err != nil {
+		id, err := store.Begin(meta, attempt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := store.Finish(id, meta, attempt); err != nil {
 			t.Fatal(err)
 		}
 	}

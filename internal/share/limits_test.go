@@ -291,8 +291,8 @@ func TestShareWithLimitsReplacementAndExpiry(t *testing.T) {
 		t.Fatalf("same limits were not idempotent: %+v, %v", same, err)
 	}
 	different, err := s.ShareWithLimits(path, history.ShareLimits{LifetimeHours: 1, MaxRequests: 2})
-	if err != nil || different.ID == first.ID || s.Links(first.LinkPath) != nil {
-		t.Fatalf("different limits did not replace the link: %+v, %v", different, err)
+	if err != nil || different.ID == first.ID || different.LinkPath != first.LinkPath || s.Links(first.LinkPath) == nil {
+		t.Fatalf("changing limits should keep the URL with a fresh allowance: %+v, %v", different, err)
 	}
 	if different.Limits.MaxRequests != 2 {
 		t.Fatalf("replacement limits = %+v", different.Limits)

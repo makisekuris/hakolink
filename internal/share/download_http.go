@@ -35,7 +35,7 @@ func (s *Server) serveDownload(out http.ResponseWriter, r *http.Request, id stri
 		serveLinkNotFound(out, r, web.DownloadLink)
 		return
 	}
-	if source == SourceUnavailable {
+	if source == SourceUnavailable || source == SourceWaiting {
 		setPrivateLinkHeaders(out.Header())
 		http.Error(out, http.StatusText(http.StatusServiceUnavailable), http.StatusServiceUnavailable)
 		return
@@ -108,6 +108,10 @@ func (w *downloadWriter) reject() {
 	}
 	if w.admission == downloadClosed {
 		serveLinkNotFound(w.ResponseWriter, w.request, web.DownloadLink)
+		return
+	}
+	if w.admission == downloadSaveFailed {
+		http.Error(w.ResponseWriter, "暂时无法开始下载，请稍后重试。", http.StatusServiceUnavailable)
 		return
 	}
 	http.Error(w.ResponseWriter, "该链接正在发送文件，请稍后重试。", http.StatusConflict)

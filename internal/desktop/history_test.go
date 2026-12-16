@@ -24,7 +24,7 @@ func TestStartupUsesAdjacentDataDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	file := history.File{Path: filepath.Join(dir, "example.png"), Name: "example.png"}
-	if err := store.RecordShare(file); err != nil {
+	if err := store.RecordShare(file, history.Link{}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -47,7 +47,7 @@ func TestStartupPicksWritableFolderForHistoryAndPreferences(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := previous.RecordShare(record); err != nil {
+	if err := previous.RecordShare(record, history.Link{}); err != nil {
 		t.Fatal(err)
 	}
 	picks := 0

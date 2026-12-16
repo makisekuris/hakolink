@@ -111,7 +111,7 @@ func TestTransferPanelActionsAtMinimumSize(t *testing.T) {
 	}
 	for _, populated := range []bool{false, true} {
 		if populated {
-			if err := store.RecordShare(history.File{Path: "/one", Name: "one"}); err != nil {
+			if err := store.RecordShare(history.File{Path: "/one", Name: "one"}, history.Link{}); err != nil {
 				t.Fatal(err)
 			}
 			const path = "/r/archived"

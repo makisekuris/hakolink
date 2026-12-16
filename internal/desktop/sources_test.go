@@ -37,11 +37,15 @@ func TestArchivedSourceWarningAndRecovery(t *testing.T) {
 	if err := os.WriteFile(file.Path, []byte("notes"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.RecordShare(file); err != nil {
+	if err := store.RecordShare(file, history.Link{}); err != nil {
 		t.Fatal(err)
 	}
 	attempt := history.Attempt{Status: history.SourceModified, BytesSent: 2, TotalBytes: 5}
-	if err := store.Finish(store.Begin(file, attempt), file, attempt); err != nil {
+	id, err := store.Begin(file, attempt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Finish(id, file, attempt); err != nil {
 		t.Fatal(err)
 	}
 	updates := make(chan func(), 2)

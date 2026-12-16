@@ -44,7 +44,6 @@ func TestRemoveDrainsAcceptedDownloadAcrossReshare(t *testing.T) {
 			const data = "abcdefgh"
 			path, old := addFile(t, s, "removed.txt", []byte(data))
 			_, other := addFile(t, s, "retained.txt", []byte("retained"))
-			handle := s.files[old.ID].file
 			request(s, "GET", old.LinkPath, nil)
 
 			paused, proceed := make(chan struct{}), make(chan struct{})
@@ -81,6 +80,7 @@ func TestRemoveDrainsAcceptedDownloadAcrossReshare(t *testing.T) {
 			case <-time.After(5 * time.Second):
 				t.Fatal("download did not reach the pause")
 			}
+			handle := s.files[old.ID].file
 
 			s.Revoke(old.ID)
 			current, err := s.Share(path)

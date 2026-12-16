@@ -48,7 +48,7 @@ func (s *Server) linkOpen(linkPath string) bool {
 	}
 	now := time.Now()
 	if id, ok := strings.CutPrefix(linkPath, downloadPrefix); ok {
-		file := s.files[id]
+		file := s.byKey[id]
 		return s.downloadOpen(file, now) && file.share.Source.Kind == SourceOK
 	}
 	return s.inbox.isOpen(s.inbox.byPath[linkPath], now)

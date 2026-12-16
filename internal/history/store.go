@@ -10,8 +10,9 @@ import (
 )
 
 type reservation struct {
-	download *Download
-	start    Attempt
+	download  *Download
+	start     Attempt
+	singleUse *fileHistory // Only this publication can receive a refund.
 }
 
 type Store struct {
@@ -23,22 +24,95 @@ type Store struct {
 	err      error
 }
 
-func (s *Store) RecordShare(file File) error {
+// RecordShare stores a new share generation and resets its request allowance.
+// A zero Link keeps the record as an archived/legacy entry. A failed save
+// restores the complete previous entry.
+func (s *Store) RecordShare(file File, link Link) error {
+	if err := validateFileForLink(file, link); err != nil {
+		return err
+	}
+	if err := validateLink(link); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	entry, existed := s.files[file.Path]
-	if !existed {
-		entry = new(fileHistory)
-		s.files[file.Path] = entry
+	if err := s.validateLinkUniqueness(file.Path, link); err != nil {
+		return err
 	}
-	previous, used := entry.File, entry.UsedRequests
-	entry.File, entry.UsedRequests = file, 0
+	previous := s.files[file.Path]
+	entry := &fileHistory{File: file, Link: link}
+	if previous != nil {
+		entry.Downloads = previous.Downloads
+		entry.completed, entry.bytesSent = previous.completed, previous.bytesSent
+	}
+	s.files[file.Path] = entry
 	if err := s.save(); err != nil {
-		if existed {
-			entry.File, entry.UsedRequests = previous, used
+		if previous != nil {
+			s.files[file.Path] = previous
 		} else {
 			delete(s.files, file.Path)
 		}
+		return err
+	}
+	return nil
+}
+
+// Revoke disables the matching generation without deleting its stable Link.
+// A stale generation or ID is an idempotent no-op. Accepted transfers keep
+// their reservation, but a revoked single-use link is never re-enabled by a
+// later clean interruption.
+func (s *Store) Revoke(file File, id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	entry := s.files[file.Path]
+	if entry == nil || !entry.File.SharedAt.Equal(file.SharedAt) || !entry.Link.Enabled || entry.Link.ID != id {
+		return nil
+	}
+	entry.Link.Enabled = false
+	if err := s.save(); err != nil {
+		entry.Link.Enabled = true
+		return err
+	}
+	return nil
+}
+
+// RefreshSource follows a verified remount, including its file history.
+// A different item at the new path must never be overwritten.
+func (s *Store) RefreshSource(previousPath string, file File) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	entry := s.files[previousPath]
+	if entry == nil || !entry.File.SharedAt.Equal(file.SharedAt) {
+		return fmt.Errorf("找不到文件 %q 的当前分享版本", previousPath)
+	}
+	if err := validateFileForLink(file, entry.Link); err != nil {
+		return err
+	}
+	if previousPath != file.Path {
+		if s.files[file.Path] != nil {
+			return fmt.Errorf("新路径 %q 已有共享记录", file.Path)
+		}
+		for _, r := range s.active {
+			if r.download.File.Path == previousPath {
+				return fmt.Errorf("原路径 %q 仍有下载正在结束", previousPath)
+			}
+		}
+	}
+	update := func(next File) {
+		if entry.File.Path != next.Path {
+			delete(s.files, entry.File.Path)
+			s.files[next.Path] = entry
+			for _, d := range entry.Downloads {
+				d.File.Path = next.Path
+			}
+		}
+		entry.File = next
+	}
+	previous := entry.File
+	file.SharedAt, file.Limits = previous.SharedAt, previous.Limits
+	update(file)
+	if err := s.save(); err != nil {
+		update(previous)
 		return err
 	}
 	return nil
@@ -49,7 +123,8 @@ func (s *Store) RecordShare(file File) error {
 func (s *Store) Remove(path string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if entry := s.files[path]; entry != nil {
+	entry := s.files[path]
+	if entry != nil {
 		delete(s.files, path)
 		if err := s.save(); err != nil {
 			s.files[path] = entry
@@ -67,10 +142,7 @@ func (s *Store) Files() []Summary {
 	s.mu.RLock()
 	rows := make([]Summary, 0, len(s.files))
 	for _, f := range s.files {
-		rows = append(rows, Summary{
-			File: f.File, HasRequests: len(f.Downloads) > 0, UsedRequests: f.UsedRequests,
-			Completed: f.completed, BytesSent: f.bytesSent,
-		})
+		rows = append(rows, f.summary())
 	}
 	s.mu.RUnlock()
 	slices.SortFunc(rows, func(a, b Summary) int {
@@ -80,6 +152,19 @@ func (s *Store) Files() []Summary {
 		return strings.Compare(a.File.Path, b.File.Path)
 	})
 	return rows
+}
+
+// Lookup returns the latest share at path without scanning the history slice.
+func (s *Store) Lookup(path string) (Summary, bool) {
+	s.mu.RLock()
+	entry := s.files[path]
+	if entry == nil {
+		s.mu.RUnlock()
+		return Summary{}, false
+	}
+	row := entry.summary()
+	s.mu.RUnlock()
+	return row, true
 }
 
 // Downloads returns a snapshot ordered by the latest terminal connection.
@@ -103,16 +188,43 @@ func (s *Store) Downloads(path string) []Download {
 	return rows
 }
 
-// Begin reserves one group. A fresh group enters the visible history at Finish.
-func (s *Store) Begin(file File, start Attempt) string {
+// Begin reserves one group. For a counted current generation, the allowance
+// and link state are saved before the caller sends any bytes.
+func (s *Store) Begin(file File, start Attempt) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	entry := s.files[file.Path]
+	var singleUse *fileHistory
+	if entry != nil && entry.File.SharedAt.Equal(file.SharedAt) && entry.File.Limits.MaxRequests > 0 {
+		limit := entry.File.Limits.MaxRequests
+		if entry.Link.ID != "" && !entry.Link.Enabled {
+			return "", fmt.Errorf("文件 %q 的下载链接已关闭", file.Path)
+		}
+		if entry.UsedRequests >= limit {
+			return "", fmt.Errorf("文件 %q 的下载次数已用尽", file.Path)
+		}
+		wasEnabled := entry.Link.Enabled
+		entry.UsedRequests++
+		if entry.File.Limits.SingleUse() {
+			singleUse = entry
+		} else if entry.UsedRequests == limit {
+			entry.Link.Enabled = false
+		}
+		if err := s.save(); err != nil {
+			entry.UsedRequests--
+			entry.Link.Enabled = wasEnabled
+			return "", err
+		}
+	}
 	d := s.resume(file, start)
 	if d == nil {
 		d = &Download{ID: rand.Text(), File: file}
+		for s.active[d.ID].download != nil {
+			d.ID = rand.Text()
+		}
 	}
-	s.active[d.ID] = reservation{download: d, start: start}
-	return d.ID
+	s.active[d.ID] = reservation{download: d, start: start, singleUse: singleUse}
+	return d.ID, nil
 }
 
 func (s *Store) resume(file File, start Attempt) *Download {
@@ -158,27 +270,27 @@ func (s *Store) Finish(id string, file File, attempt Attempt) error {
 	if !ok || !r.download.File.sameVersion(file) {
 		return fmt.Errorf("找不到文件 %q 的活动下载 %q", file.Path, id)
 	}
-	switch attempt.Status {
-	case Completed, Interrupted, Stopped, SourceModified:
-	default:
+	if !validAttemptStatus(attempt.Status) {
 		return fmt.Errorf("下载 %q 的结束状态无效 %q", id, attempt.Status)
 	}
-	delete(s.active, id)
 	entry := s.files[file.Path]
 	if entry == nil {
 		entry = &fileHistory{File: file}
 		s.files[file.Path] = entry
 	}
 	d := r.download
+	entry.count(d, attempt)
+	delete(s.active, id)
 	if len(d.Attempts) == 0 {
 		entry.Downloads = append(entry.Downloads, d)
 	}
 	d.Attempts = append(d.Attempts, attempt)
-	entry.count(d, attempt)
-	// Old links can finish writing history after this path has been shared again.
-	if entry.File.SharedAt.Equal(file.SharedAt) && file.Limits.MaxRequests > 0 &&
-		(!file.Limits.SingleUse() || attempt.Status == Completed) {
-		entry.UsedRequests++
+	if entry == r.singleUse {
+		if attempt.Status == Completed {
+			entry.Link.Enabled = false
+		} else {
+			entry.UsedRequests--
+		}
 	}
 	return s.save()
 }

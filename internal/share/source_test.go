@@ -210,9 +210,10 @@ func TestAcceptedReaderDrainsAfterPathChange(t *testing.T) {
 func TestEditOfDrainingDescriptorAbortsOnlyOldGeneration(t *testing.T) {
 	s := handlerServer(t)
 	path, f := addFile(t, s, "original", bytes.Repeat([]byte("x"), 128<<10))
-	handle := s.files[f.ID].file
+	var handle *os.File
 	var fresh Share
 	w := headerObserver{httptest.NewRecorder(), func() {
+		handle = s.files[f.ID].file
 		if err := os.Rename(path, path+".moved"); err != nil {
 			t.Fatal(err)
 		}
