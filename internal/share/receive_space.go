@@ -40,6 +40,11 @@ func (space ReceiveSpace) MaxFileBytes() int64 {
 	return int64(min(space.Available, math.MaxInt64))
 }
 
+// DefaultFileBytes is the default per-file limit for this volume.
+func (space ReceiveSpace) DefaultFileBytes() int64 {
+	return min(space.MaxFileBytes(), ReceiveDefaultMaxBytes)
+}
+
 type ReceiveSpaceSeverity int
 
 const (

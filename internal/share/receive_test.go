@@ -204,6 +204,47 @@ func TestReceiveExpiryDuringUpload(t *testing.T) {
 	})
 }
 
+func TestReceiveAuthorizationSnapshotsExpiry(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := handlerServer(t)
+		path := openTestReceive(t, s, ReceiveOptions{
+			Directory: t.TempDir(), Lifetime: time.Minute, MaxBytes: 1024,
+		})
+		original := s.ReceiveSnapshot()[0].ExpiresAt
+		authorization, status := s.authorizeReceive(path, "198.51.100.1", http.MethodGet)
+		if status != http.StatusOK {
+			t.Fatalf("authorization status = %d", status)
+		}
+		if !authorization.expiresAt.Equal(original) {
+			t.Fatalf("authorization expiry = %v, want %v", authorization.expiresAt, original)
+		}
+
+		time.Sleep(time.Minute)
+		if !s.RenewReceive(path, 30*time.Minute) {
+			t.Fatal("expired receive link did not renew")
+		}
+		if authorization.expiresAt.Equal(s.ReceiveSnapshot()[0].ExpiresAt) {
+			t.Fatal("authorization expiry changed when the session was renewed")
+		}
+	})
+}
+
+func TestReceiveIncompleteFirstReadKeepsHTTPError(t *testing.T) {
+	s := handlerServer(t)
+	path := openTestReceive(t, s, ReceiveOptions{Directory: t.TempDir(), MaxBytes: 1024})
+	r := httptest.NewRequest(http.MethodPost, path+"?name=empty.txt", strings.NewReader(""))
+	r.ContentLength = 1
+	r.Header.Set("Content-Type", "application/octet-stream")
+	w := httptest.NewRecorder()
+	s.serveHTTP(w, r)
+	if w.Code != http.StatusBadRequest || w.Body.String() != "Incomplete upload\n" {
+		t.Fatalf("incomplete first read = %d %q", w.Code, w.Body.String())
+	}
+	if files := s.ReceiveSnapshot()[0].Files; len(files) != 0 {
+		t.Fatalf("incomplete first read created records: %+v", files)
+	}
+}
+
 func TestReceiveIdleLinkAndGuessLimit(t *testing.T) {
 	dir := t.TempDir()
 	synctest.Test(t, func(t *testing.T) {

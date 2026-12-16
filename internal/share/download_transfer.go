@@ -1,0 +1,105 @@
+package share
+
+import (
+	"log"
+	"slices"
+	"time"
+
+	"hakolink/internal/history"
+)
+
+// Only a response that will send a file body needs admission. HEAD, page
+// views and conditional responses leave the allowance and history untouched.
+type downloadAdmission uint8
+
+const (
+	noDownload downloadAdmission = iota
+	downloadAccepted
+	downloadClosed
+	downloadBusy
+)
+
+// A response can still send bytes after removal without a history reservation.
+func (t *Transfer) tracked() bool { return t.DownloadID != "" }
+
+func (t *Transfer) attempt(userAgent string) history.Attempt {
+	return history.Attempt{
+		IP: t.IP, UserAgent: userAgent, StartedAt: t.StartedAt,
+		Offset: t.Offset, BytesSent: t.BytesSent, TotalBytes: t.TotalBytes,
+	}
+}
+
+// beginDownload reserves the allowance and history together across all listeners.
+func (s *Server) beginDownload(f *sharedFile, t *Transfer, userAgent string) downloadAdmission {
+	s.historyMu.Lock()
+	defer s.historyMu.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	limits := f.share.Limits
+	if limits != (history.ShareLimits{}) && !s.downloadOpen(f, time.Now()) {
+		return downloadClosed
+	}
+	if limits.SingleUse() && len(f.active) > 0 {
+		return downloadBusy
+	}
+	// An unlimited download accepted before removal can finish without
+	// recreating the history that the owner just deleted.
+	if !f.removed {
+		t.DownloadID = s.store.Begin(f.share.File, t.attempt(userAgent))
+		f.active = append(f.active, t)
+	}
+	if limits.MaxRequests > 1 {
+		f.share.UsedRequests++
+		if f.share.UsedRequests == limits.MaxRequests {
+			s.revoke(f)
+		}
+	}
+	return downloadAccepted
+}
+
+func (s *Server) recordSent(f *sharedFile, t *Transfer, n int) {
+	s.mu.Lock()
+	f.share.BytesSent += uint64(n)
+	t.BytesSent += uint64(n)
+	s.mu.Unlock()
+}
+
+func (s *Server) finishDownload(f *sharedFile, t *Transfer, userAgent string, complete bool) {
+	s.mu.Lock()
+	attempt := t.attempt(userAgent)
+	attempt.EndedAt = time.Now()
+	switch {
+	case f.contentChanged.Err() != nil:
+		attempt.Status = history.SourceModified
+	case complete:
+		attempt.Status = history.Completed
+	case s.closed:
+		attempt.Status = history.Stopped
+	default:
+		attempt.Status = history.Interrupted
+	}
+	f.share.HasRequests = true
+	if f.share.Limits.SingleUse() && attempt.Status == history.Completed {
+		f.share.UsedRequests++
+		s.revoke(f)
+	}
+	s.mu.Unlock()
+
+	// Keep the live reader visible until its history entry is available.
+	// Other downloads can update their progress while the store saves it.
+	s.historyMu.Lock()
+	if !f.removed {
+		if err := s.store.Finish(t.DownloadID, f.share.File, attempt); err != nil {
+			log.Printf("保存下载记录失败（%v）", err)
+		}
+	}
+	s.historyMu.Unlock()
+
+	s.mu.Lock()
+	index := slices.Index(f.active, t)
+	f.active = slices.Delete(f.active, index, index+1)
+	if attempt.Status == history.Completed {
+		f.share.Completed++
+	}
+	s.mu.Unlock()
+}

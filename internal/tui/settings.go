@@ -60,7 +60,7 @@ func fileLimit(maxBytes int64, space share.ReceiveSpace) (int64, error) {
 	if space.Available == 0 {
 		return 0, errors.New("接收目录所在磁盘没有可用空间")
 	}
-	return min(share.ReceiveDefaultMaxBytes, space.MaxFileBytes()), nil
+	return space.DefaultFileBytes(), nil
 }
 
 type openedMsg struct {

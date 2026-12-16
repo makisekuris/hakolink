@@ -200,7 +200,7 @@ func TestAcceptedReaderDrainsAfterPathChange(t *testing.T) {
 				t.Fatalf("new request after path change returned %d", got.Code)
 			}
 		}}
-		s.serveFile(w, httptest.NewRequest("GET", f.LinkPath, nil))
+		s.serveHTTP(w, httptest.NewRequest("GET", f.LinkPath, nil))
 		if w.Body.String() != "selected bytes" || s.store.Downloads(path)[0].Attempts[0].Status != history.Completed {
 			t.Fatalf("accepted download after path change = %q, %+v", w.Body, s.store.Downloads(path))
 		}
@@ -236,7 +236,7 @@ func TestEditOfDrainingDescriptorAbortsOnlyOldGeneration(t *testing.T) {
 				t.Fatalf("changed download panic = %v", p)
 			}
 		}()
-		s.serveFile(w, httptest.NewRequest("GET", f.LinkPath, nil))
+		s.serveHTTP(w, httptest.NewRequest("GET", f.LinkPath, nil))
 	}()
 	downloads := s.store.Downloads(path)
 	if len(downloads) != 1 || downloads[0].File != f.File || len(downloads[0].Attempts) != 1 ||
@@ -271,7 +271,7 @@ func TestHTTPAbortsBeforeFlushingModifiedFile(t *testing.T) {
 		}
 	})
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		s.serveFile(afterBodyWrite{w, edited}, r)
+		s.serveHTTP(afterBodyWrite{w, edited}, r)
 	}))
 	defer ts.Close()
 	resp, err := ts.Client().Get(ts.URL + f.LinkPath)

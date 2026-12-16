@@ -38,6 +38,29 @@ func TestReceiveSpaceLimits(t *testing.T) {
 	}
 }
 
+func TestReceiveSpaceDefaultFileBytes(t *testing.T) {
+	const gibibyte = 1 << 30
+	for _, tc := range []struct {
+		name      string
+		available uint64
+		want      int64
+	}{
+		{name: "zero", available: 0, want: 0},
+		{name: "sub-MiB", available: 1<<20 - 1, want: 1<<20 - 1},
+		{name: "below default", available: 10*gibibyte - 1, want: 10*gibibyte - 1},
+		{name: "default boundary", available: 10 * gibibyte, want: ReceiveDefaultMaxBytes},
+		{name: "above default", available: 10*gibibyte + 1, want: ReceiveDefaultMaxBytes},
+		{name: "very large", available: math.MaxUint64, want: ReceiveDefaultMaxBytes},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			space := ReceiveSpace{Available: tc.available}
+			if got := space.DefaultFileBytes(); got != tc.want {
+				t.Fatalf("default on %d available bytes = %d, want %d", tc.available, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestReceiveDirectorySpace(t *testing.T) {
 	dir := t.TempDir()
 	space, err := ReceiveDirectorySpace(dir)

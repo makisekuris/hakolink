@@ -1,7 +1,6 @@
 package share
 
 import (
-	"bufio"
 	"encoding/json"
 	"errors"
 	"io"
@@ -11,7 +10,6 @@ import (
 	"net/http"
 	"os"
 	"strconv"
-	"strings"
 	"time"
 
 	"hakolink/web"
@@ -23,20 +21,15 @@ const (
 	receiveReadTimeout = 10 * time.Minute
 )
 
-func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
-	path := r.URL.EscapedPath()
-	if !strings.HasPrefix(path, receivePrefix) {
-		s.serveFile(w, r)
-		return
-	}
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Referrer-Policy", "no-referrer")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	ip, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		ip = r.RemoteAddr
-	}
-	session, status := s.authorizeReceive(path, ip, r.Method)
+type receiveAuthorization struct {
+	session   *receiveSession
+	expiresAt time.Time // Renewal can change the session deadline after authorization.
+}
+
+func (s *Server) serveReceive(w http.ResponseWriter, r *http.Request, path string) {
+	setPrivateLinkHeaders(w.Header())
+	ip := peerIP(r)
+	auth, status := s.authorizeReceive(path, ip, r.Method)
 	if status != http.StatusOK {
 		if status == http.StatusNotFound {
 			serveLinkNotFound(w, r, web.ReceiveLink)
@@ -48,9 +41,10 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, http.StatusText(status), status)
 		return
 	}
+	session := auth.session
 	switch r.Method {
 	case http.MethodGet, http.MethodHead:
-		web.ServeReceivePage(w, r, session.MaxBytes, session.ExpiresAt, session.uploadToken)
+		web.ServeReceivePage(w, r, session.MaxBytes, auth.expiresAt, session.uploadToken)
 	case http.MethodPost:
 		defer func() {
 			s.mu.Lock()
@@ -58,7 +52,7 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 			s.mu.Unlock()
 			s.inFlight.Done()
 		}()
-		s.serveReceivePost(w, r, session, ip)
+		s.serveReceivePost(w, r, auth, ip)
 	default:
 		w.Header().Set("Allow", "GET, HEAD, POST")
 		http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
@@ -68,11 +62,11 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 // Rate-limit before checking the key once a peer has used its guesses, so a
 // throttled peer cannot distinguish the correct key. Count the socket peer
 // even when a proxy supplies forwarding headers.
-func (s *Server) authorizeReceive(path, ip, method string) (*receiveSession, int) {
+func (s *Server) authorizeReceive(path, ip, method string) (receiveAuthorization, int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed || len(s.inbox.sessions) == 0 {
-		return nil, http.StatusNotFound
+		return receiveAuthorization{}, http.StatusNotFound
 	}
 	now := time.Now()
 	if !now.Before(s.inbox.guessWindow) {
@@ -80,24 +74,24 @@ func (s *Server) authorizeReceive(path, ip, method string) (*receiveSession, int
 		s.inbox.guessWindow = now.Add(time.Minute)
 	}
 	if s.inbox.misses[ip] >= maxReceiveMisses {
-		return nil, http.StatusTooManyRequests
+		return receiveAuthorization{}, http.StatusTooManyRequests
 	}
 	session := s.inbox.byPath[path]
 	if session == nil {
 		s.inbox.misses[ip]++
-		return nil, http.StatusNotFound
+		return receiveAuthorization{}, http.StatusNotFound
 	}
 	if !s.inbox.isOpen(session, now) {
-		return nil, http.StatusNotFound
+		return receiveAuthorization{}, http.StatusNotFound
 	}
 	if method == http.MethodPost {
 		if session.inFlight >= maxReceiveRequests {
-			return nil, http.StatusTooManyRequests
+			return receiveAuthorization{}, http.StatusTooManyRequests
 		}
 		session.inFlight++
 		s.inFlight.Add(1)
 	}
-	return session, http.StatusOK
+	return receiveAuthorization{session: session, expiresAt: session.ExpiresAt}, http.StatusOK
 }
 
 type receiveReader struct {
@@ -117,8 +111,8 @@ func (r *receiveReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-func (s *Server) serveReceivePost(w http.ResponseWriter, r *http.Request, session *receiveSession, ip string) {
-	if !session.acceptsUploadOrigin(r) {
+func (s *Server) serveReceivePost(w http.ResponseWriter, r *http.Request, auth receiveAuthorization, ip string) {
+	if !auth.session.acceptsUploadOrigin(r) {
 		http.Error(w, "Forbidden", http.StatusForbidden)
 		return
 	}
@@ -144,7 +138,7 @@ func (s *Server) serveReceivePost(w http.ResponseWriter, r *http.Request, sessio
 		http.Error(w, "Invalid file name", http.StatusBadRequest)
 		return
 	}
-	if size > session.MaxBytes {
+	if size > auth.session.MaxBytes {
 		http.Error(w, "File too large", http.StatusRequestEntityTooLarge)
 		return
 	}
@@ -155,82 +149,33 @@ func (s *Server) serveReceivePost(w http.ResponseWriter, r *http.Request, sessio
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	s.receiveFile(w, r, session, ip, name)
+	s.serveUpload(w, r, auth, ip, name)
 }
 
-func (s *Server) receiveFile(w http.ResponseWriter, r *http.Request, session *receiveSession, ip, name string) {
+func (s *Server) serveUpload(w http.ResponseWriter, r *http.Request, auth receiveAuthorization, ip, name string) {
 	firstDeadline := time.Now().Add(receiveReadTimeout)
-	if !session.ExpiresAt.IsZero() && session.ExpiresAt.Before(firstDeadline) {
-		firstDeadline = session.ExpiresAt
+	if !auth.expiresAt.IsZero() && auth.expiresAt.Before(firstDeadline) {
+		firstDeadline = auth.expiresAt
 	}
-	body := bufio.NewReader(&receiveReader{
+	body := &receiveReader{
 		controller: http.NewResponseController(w), body: r.Body, deadline: firstDeadline,
-	})
-	// Arrival of headers alone cannot keep the link open or trigger a notification.
-	_, err := body.Peek(1)
-	s.mu.Lock()
-	now := time.Now()
-	if !s.inbox.isOpen(session, now) {
-		s.mu.Unlock()
-		http.NotFound(w, r)
-		return
 	}
-	if err != nil && (!errors.Is(err, io.EOF) || r.ContentLength > 0) {
-		s.mu.Unlock()
-		if errors.Is(err, os.ErrDeadlineExceeded) {
-			http.Error(w, "Request Timeout", http.StatusRequestTimeout)
-			return
-		}
-		http.Error(w, "Incomplete upload", http.StatusBadRequest)
-		return
-	}
-	s.inbox.lastFileID++
-	started := ReceivedFile{
-		ID:   s.inbox.lastFileID,
-		Name: name, Directory: session.Directory, IP: ip, StartedAt: now,
-		Total: r.ContentLength, Status: ReceiveActive,
-	}
-	fileIndex := len(session.Files)
-	session.Files = append(session.Files, started)
-	s.inbox.revision++
-	s.mu.Unlock()
-	if session.onStart != nil {
-		session.onStart(started)
-	}
-	savedName, err := saveReceived(r.Context(), session.Directory, name, body, r.ContentLength, session.MaxBytes, func(delta int64) error {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		session.Files[fileIndex].Bytes += delta
-		if !session.removed {
-			s.inbox.revision++
-		}
-		if s.closed {
-			return net.ErrClosed
-		}
-		return nil
-	})
-	s.mu.Lock()
-	file := &session.Files[fileIndex]
-	if err != nil {
-		file.Status, file.Error = ReceiveFailed, err.Error()
-	} else {
-		file.Status, file.SavedName = ReceiveSaved, savedName
-	}
-	file.FinishedAt = time.Now()
-	size := file.Bytes
-	if !session.removed {
-		s.inbox.revision++
-	}
-	s.mu.Unlock()
+	savedName, size, err := s.receiveTransfer(r.Context(), auth.session, ip, name, body, r.ContentLength)
 	if err != nil {
 		status := http.StatusInternalServerError
 		switch {
 		case errors.Is(err, net.ErrClosed):
 			panic(http.ErrAbortHandler)
-		case errors.Is(err, errReceiveTooLarge):
-			status = http.StatusRequestEntityTooLarge
+		case errors.Is(err, errReceiveUnavailable):
+			http.NotFound(w, r)
+			return
 		case errors.Is(err, os.ErrDeadlineExceeded):
 			status = http.StatusRequestTimeout
+		case errors.Is(err, errReceiveFirstByte):
+			http.Error(w, "Incomplete upload", http.StatusBadRequest)
+			return
+		case errors.Is(err, errReceiveTooLarge):
+			status = http.StatusRequestEntityTooLarge
 		case errors.Is(err, errReceiveInput):
 			status = http.StatusBadRequest
 		}

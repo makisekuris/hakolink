@@ -2,57 +2,18 @@
 package share
 
 import (
-	"context"
 	"errors"
+	"fmt"
+	"net"
 	"net/http"
-	"os"
+	"net/netip"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
 	"hakolink/internal/history"
 	"hakolink/internal/lan"
 )
-
-type Transfer struct {
-	DownloadID string
-	IP         string
-	BytesSent  uint64
-	TotalBytes uint64 // Response body length, including multipart range framing.
-	Offset     int64  // Accepted starting offset, or -1 for suffix and multipart requests.
-	StartedAt  time.Time
-}
-
-type Share struct {
-	history.File
-	ID           string
-	LinkPath     string
-	HasRequests  bool
-	UsedRequests uint64 // Consumed from this link's allowance.
-	Completed    uint64
-	BytesSent    uint64
-	Active       []Transfer
-	Revoked      bool
-	Source       SourceStatus
-}
-
-type sharedFile struct {
-	share       Share
-	file        *os.File
-	disposition string
-	active      []*Transfer
-	// Path checks for this generation apply in order. Readers watch contentChanged
-	// independently, including after revocation or removal from the list.
-	checkMu        sync.Mutex
-	contentChanged context.Context
-	cancelReaders  context.CancelFunc
-	// One reference for the published link and one per request or source check.
-	refs int
-	// Set under both Server.historyMu and Server.mu. Draining requests on a
-	// removed file are hidden from snapshots and no longer record history.
-	removed bool
-}
 
 type Server struct {
 	addresses    []lan.Address
@@ -75,94 +36,57 @@ type Server struct {
 	closeErr  error
 }
 
-// Remove deletes the entry and its download history for the absolute path in
-// Share.Path. Accepted requests keep their open file until they finish.
-func (s *Server) Remove(path string) error {
-	s.historyMu.Lock()
-	defer s.historyMu.Unlock()
-	if err := s.store.Remove(path); err != nil {
-		return err
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for _, f := range s.files {
-		if f.share.Path == path {
-			f.removed = true
-			s.revoke(f)
+// Start binds all distinct local addresses on one port. Port zero requests an
+// OS-assigned port. A busy preferred port also selects an OS-assigned port.
+func Start(addresses []lan.Address, port uint16, store *history.Store) (*Server, error) {
+	loopback := lan.Loopback()
+	seen := map[netip.Addr]bool{loopback.Prefix.Addr(): true}
+	var candidates []lan.Address
+	for _, address := range addresses {
+		ip := address.Prefix.Addr()
+		if !address.Prefix.IsValid() || !ip.Is4() || !(ip.IsPrivate() || ip.IsLoopback()) {
+			return nil, fmt.Errorf("需要局域网或回环 IPv4 地址，收到 %v", address.Prefix)
+		}
+		if !seen[ip] {
+			seen[ip] = true
+			candidates = append(candidates, address)
 		}
 	}
-	return nil
+
+	bound, err := reservePort(candidates, port, listenIPv4)
+	if err != nil {
+		return nil, err
+	}
+	s := &Server{
+		addresses:    bound.addresses,
+		port:         bound.port,
+		bindFailures: bound.failures,
+		store:        store,
+		files:        make(map[string]*sharedFile),
+		byPath:       make(map[string]*sharedFile),
+	}
+	s.http = &http.Server{
+		Handler:           http.HandlerFunc(s.serveHTTP),
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       time.Minute,
+	}
+	s.serveDone = make(chan error, len(bound.listeners))
+	for _, listener := range bound.listeners {
+		go func() { s.serveDone <- s.http.Serve(listener) }()
+	}
+	return s, nil
 }
 
-// Revoke rejects new requests immediately. Accepted requests keep their handle.
-func (s *Server) Revoke(id string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if f := s.files[id]; f != nil {
-		s.revoke(f)
-	}
+func listenIPv4(ip netip.Addr, port uint16) (*net.TCPListener, error) {
+	return net.ListenTCP("tcp4", net.TCPAddrFromAddrPort(netip.AddrPortFrom(ip, port)))
 }
 
-func (s *Server) revoke(f *sharedFile) {
-	if !f.share.Revoked {
-		f.share.Revoked = true
-		delete(s.byPath, f.share.Path)
-		s.dropRef(f)
-	}
-}
+// Addresses returns successfully bound addresses in display order, loopback last.
+func (s *Server) Addresses() []lan.Address { return slices.Clone(s.addresses) }
 
-// dropRef is called under s.mu. The final reference owns descriptor cleanup.
-func (s *Server) dropRef(f *sharedFile) {
-	f.refs--
-	if f.refs == 0 {
-		delete(s.files, f.share.ID)
-		if err := f.file.Close(); err != nil {
-			s.closeErr = errors.Join(s.closeErr, err)
-		}
-	}
-}
+func (s *Server) Port() uint16 { return s.port }
 
-// snapshot copies live counters and readers while the server lock is held.
-func (f *sharedFile) snapshot() Share {
-	row := f.share
-	row.Active = make([]Transfer, 0, len(f.active))
-	for _, transfer := range f.active {
-		row.Active = append(row.Active, *transfer)
-	}
-	return row
-}
-
-// downloadOpen runs under s.mu and releases the link's file reference on expiry.
-func (s *Server) downloadOpen(f *sharedFile, now time.Time) bool {
-	if f == nil || f.share.Revoked {
-		return false
-	}
-	if hours := f.share.Limits.LifetimeHours; hours > 0 && !now.Before(f.share.SharedAt.Add(time.Duration(hours)*time.Hour)) {
-		s.revoke(f)
-		return false
-	}
-	return true
-}
-
-func (s *Server) Snapshot() []Share {
-	s.mu.Lock()
-	now := time.Now()
-	rows := make([]Share, 0, len(s.files))
-	for _, f := range s.files {
-		if f.removed || (!s.downloadOpen(f, now) && len(f.active) == 0) {
-			continue
-		}
-		rows = append(rows, f.snapshot())
-	}
-	s.mu.Unlock()
-	slices.SortFunc(rows, func(a, b Share) int {
-		if byName := strings.Compare(a.Name, b.Name); byName != 0 {
-			return byName
-		}
-		return strings.Compare(a.ID, b.ID)
-	})
-	return rows
-}
+func (s *Server) BindFailures() []error { return slices.Clone(s.bindFailures) }
 
 // Close interrupts connections and waits for accepted requests and outstanding
 // file selections to release their descriptors. It is safe to call repeatedly.

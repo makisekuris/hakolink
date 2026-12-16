@@ -35,7 +35,7 @@ func (p *Panel) newForm(directory, downloads string) {
 	}
 	p.previewSpace(directory, downloads)
 	if p.form.spaceErr == nil {
-		limit := min(p.form.space.MaxFileBytes(), share.ReceiveDefaultMaxBytes)
+		limit := p.form.space.DefaultFileBytes()
 		p.form.maxMiB = strconv.FormatInt(limit/mebibyte, 10)
 	}
 }

@@ -121,9 +121,10 @@ func (s *Server) CheckSources() {
 	}
 }
 
-// The caller pins f. Blocking filesystem operations only hold this generation's
-// checkMu, so an old check cannot undo a newer observation or affect a new link.
-func (s *Server) checkSource(f *sharedFile) {
+// checkSource returns the link and source state after the check. The caller
+// pins f. Blocking I/O only holds this generation's checkMu, so an old check
+// cannot undo a newer observation or affect a new link.
+func (s *Server) checkSource(f *sharedFile) (bool, SourceKind) {
 	f.checkMu.Lock()
 	defer f.checkMu.Unlock()
 	s.mu.Lock()
@@ -152,7 +153,22 @@ func (s *Server) checkSource(f *sharedFile) {
 	}
 	s.mu.Lock()
 	s.applySource(f, status)
+	defer s.mu.Unlock()
+	return s.downloadOpen(f, time.Now()), f.share.Source.Kind
+}
+
+// An accepted transfer follows the open descriptor even if the path changes.
+func (s *Server) checkDownloadContent(f *sharedFile) bool {
+	_, status := f.inspectContent()
+	if status.Kind == SourceOK {
+		return true
+	}
+	s.mu.Lock()
+	if f.contentChanged.Err() == nil {
+		s.applySource(f, status)
+	}
 	s.mu.Unlock()
+	return false
 }
 
 func (f *sharedFile) sameContent(info os.FileInfo) bool {

@@ -71,9 +71,12 @@ func TestSingleUseRechecksBeforeSendingHeaders(t *testing.T) {
 			t.Fatalf("second client returned %d", got.Code)
 		}
 	})}
-	s.serveFile(first, httptest.NewRequest("GET", f.LinkPath, nil))
+	s.serveHTTP(first, httptest.NewRequest("GET", f.LinkPath, nil))
 	if out.Code != http.StatusNotFound || out.Header().Get("Content-Disposition") != "" || len(s.store.Downloads(path)) != 1 {
 		t.Fatalf("first client was served after the single send completed: %d %v", out.Code, out.Header())
+	}
+	if vary := out.Header().Values("Vary"); len(vary) != 1 || vary[0] != "Accept" {
+		t.Fatalf("late rejection returned Vary %q", vary)
 	}
 }
 
@@ -85,7 +88,7 @@ func TestExpiryLetsAcceptedRequestFinish(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := httptest.NewRecorder()
-	s.serveFile(headerObserver{out, func() {
+	s.serveHTTP(headerObserver{out, func() {
 		s.mu.Lock()
 		s.files[f.ID].share.SharedAt = time.Now().Add(-time.Hour)
 		s.mu.Unlock()
@@ -127,7 +130,7 @@ func TestDownloadMaxRequestsIsAtomic(t *testing.T) {
 					usedMu.Unlock()
 				}
 			}}
-			s.serveFile(out, httptest.NewRequest(http.MethodGet, f.LinkPath, nil))
+			s.serveHTTP(out, httptest.NewRequest(http.MethodGet, f.LinkPath, nil))
 			statuses <- out.Code
 		}()
 	}
@@ -191,7 +194,7 @@ func TestSingleUseConflictAndInterruptedRetry(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		s.serveFile(w, httptest.NewRequest(http.MethodGet, f.LinkPath, nil))
+		s.serveHTTP(w, httptest.NewRequest(http.MethodGet, f.LinkPath, nil))
 	}()
 	select {
 	case <-w.paused:
@@ -217,7 +220,7 @@ func TestSingleUseConflictAndInterruptedRetry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.serveFile(interruptedWriter{httptest.NewRecorder()}, httptest.NewRequest(http.MethodGet, f.LinkPath, nil))
+	s.serveHTTP(interruptedWriter{httptest.NewRecorder()}, httptest.NewRequest(http.MethodGet, f.LinkPath, nil))
 	if row := s.Snapshot(); len(row) != 1 || row[0].UsedRequests != 0 {
 		t.Fatalf("interrupted single-use request consumed quota: %+v", row)
 	}
@@ -255,13 +258,13 @@ func TestMaxRequestsAndEmptyFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.serveFile(interruptedWriter{httptest.NewRecorder()}, httptest.NewRequest(http.MethodGet, f.LinkPath, nil))
+	s.serveHTTP(interruptedWriter{httptest.NewRecorder()}, httptest.NewRequest(http.MethodGet, f.LinkPath, nil))
 	if row := s.Snapshot(); len(row) != 1 || row[0].UsedRequests != 1 {
 		t.Fatalf("interrupted counted request = %+v", row)
 	}
 	var live []Share
 	out := headerObserver{httptest.NewRecorder(), func() { live = s.Snapshot() }}
-	s.serveFile(out, httptest.NewRequest(http.MethodGet, f.LinkPath, nil))
+	s.serveHTTP(out, httptest.NewRequest(http.MethodGet, f.LinkPath, nil))
 	if out.Code != http.StatusOK || out.Body.String() != string(data) {
 		t.Fatalf("second request = %d %q", out.Code, out.Body)
 	}

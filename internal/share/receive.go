@@ -77,6 +77,14 @@ type receiveSession struct {
 	removed        bool
 }
 
+// New and renewed links both use a zero deadline for an unlimited lifetime.
+func receiveDeadline(now time.Time, lifetime time.Duration) time.Time {
+	if lifetime == 0 {
+		return time.Time{}
+	}
+	return now.Add(lifetime)
+}
+
 func (in *inbox) expire(session *receiveSession, now time.Time) {
 	if session.Status != ReceiveExpired && !session.ExpiresAt.IsZero() && !now.Before(session.ExpiresAt) {
 		session.Status = ReceiveExpired
@@ -141,13 +149,9 @@ func (s *Server) OpenReceive(options ReceiveOptions) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	var expiresAt time.Time
-	if options.Lifetime > 0 {
-		expiresAt = time.Now().Add(options.Lifetime)
-	}
 	session := &receiveSession{
 		ReceiveSession: ReceiveSession{
-			LinkPath: path, Directory: options.Directory, ExpiresAt: expiresAt,
+			LinkPath: path, Directory: options.Directory, ExpiresAt: receiveDeadline(time.Now(), options.Lifetime),
 			MaxBytes: options.MaxBytes, Status: ReceiveOpen,
 		},
 		uploadToken: rand.Text(),
@@ -213,11 +217,7 @@ func (s *Server) RenewReceive(linkPath string, lifetime time.Duration) bool {
 		return false
 	}
 
-	var expiresAt time.Time
-	if lifetime > 0 {
-		expiresAt = now.Add(lifetime)
-	}
-	session.ExpiresAt = expiresAt
+	session.ExpiresAt = receiveDeadline(now, lifetime)
 	session.Status = ReceiveOpen
 	s.inbox.revision++
 	return true
@@ -253,7 +253,7 @@ func (s *Server) ReceiveRevision() uint64 {
 	defer s.mu.Unlock()
 	now := time.Now()
 	for _, session := range s.inbox.sessions {
-		s.inbox.isOpen(session, now)
+		s.inbox.expire(session, now)
 	}
 	return s.inbox.revision
 }
@@ -265,7 +265,7 @@ func (s *Server) ReceiveSnapshot() []ReceiveSession {
 	now := time.Now()
 	rows := make([]ReceiveSession, len(s.inbox.sessions))
 	for i, session := range s.inbox.sessions {
-		s.inbox.isOpen(session, now)
+		s.inbox.expire(session, now)
 		row := session.ReceiveSession
 		row.Files = slices.Clone(session.Files)
 		slices.Reverse(row.Files)

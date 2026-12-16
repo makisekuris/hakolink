@@ -16,7 +16,7 @@ func TestInterruptedDownloadResumesSameHistory(t *testing.T) {
 	path, f := addFile(t, s, "resume.txt", []byte("abcdefgh"))
 	r := httptest.NewRequest("GET", f.LinkPath, nil)
 	r.Header.Set("User-Agent", "test-client/1")
-	s.serveFile(interruptedWriter{httptest.NewRecorder()}, r)
+	s.serveHTTP(interruptedWriter{httptest.NewRecorder()}, r)
 
 	downloads := s.store.Downloads(path)
 	if len(downloads) != 1 || len(downloads[0].Attempts) != 1 {
@@ -33,7 +33,7 @@ func TestInterruptedDownloadResumesSameHistory(t *testing.T) {
 	r.Header.Set("User-Agent", first.UserAgent)
 	var reader Transfer
 	out := headerObserver{httptest.NewRecorder(), func() { reader = s.Snapshot()[0].Active[0] }}
-	s.serveFile(out, r)
+	s.serveHTTP(out, r)
 	if out.Code != 206 || out.Body.String() != "defgh" || reader.DownloadID != downloads[0].ID || reader.Offset != 3 {
 		t.Fatalf("resumed response = %d %q, reader = %+v", out.Code, out.Body, reader)
 	}

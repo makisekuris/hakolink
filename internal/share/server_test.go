@@ -65,7 +65,7 @@ func request(s *Server, method, url string, headers map[string]string) *httptest
 		r.Header.Set(key, value)
 	}
 	out := httptest.NewRecorder()
-	s.serveFile(out, r)
+	s.serveHTTP(out, r)
 	return out
 }
 
@@ -142,7 +142,7 @@ func TestActiveRangeResponseLengths(t *testing.T) {
 			r.Header.Set("If-Range", tc.ifRange)
 			var live []Share
 			w := headerObserver{httptest.NewRecorder(), func() { live = s.Snapshot() }}
-			s.serveFile(w, r)
+			s.serveHTTP(w, r)
 
 			size := uint64(w.Body.Len())
 			if w.Code != tc.status || len(live) != 1 || len(live[0].Active) != 1 {
@@ -195,7 +195,7 @@ func TestRevokeDrainsActiveReader(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		s.serveFile(w, r)
+		s.serveHTTP(w, r)
 	}()
 	resume := sync.OnceFunc(func() { close(w.proceed) })
 	defer func() { resume(); <-done }()
@@ -256,7 +256,7 @@ func TestIncompleteResponseAndEmptyFile(t *testing.T) {
 	s := handlerServer(t)
 	path, f := addFile(t, s, "original", []byte("abcdefgh"))
 	out := interruptedWriter{httptest.NewRecorder()}
-	s.serveFile(out, httptest.NewRequest("GET", f.LinkPath, nil))
+	s.serveHTTP(out, httptest.NewRequest("GET", f.LinkPath, nil))
 	if row := s.Snapshot()[0]; row.Completed != 0 || row.BytesSent != 3 || len(row.Active) != 0 {
 		t.Fatalf("short write counted incorrectly: %+v", row)
 	}
