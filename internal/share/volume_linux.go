@@ -3,6 +3,7 @@ package share
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,6 +17,11 @@ func linuxVolumeIDs() (map[string]string, error) {
 	const dir = "/dev/disk/by-uuid"
 	entries, err := os.ReadDir(dir)
 	if err != nil {
+		if errors.Is(err, os.ErrNotExist) || errors.Is(err, os.ErrPermission) {
+			// UUID symlinks are optional. The mount point and mount ID still
+			// provide useful path-only change notifications.
+			return map[string]string{}, nil
+		}
 		return nil, err
 	}
 	ids := make(map[string]string, len(entries))
@@ -36,16 +42,34 @@ func linuxVolumeIDs() (map[string]string, error) {
 
 var unescapeMountField = strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\n", `\134`, `\`)
 
-func linuxMounts() (map[string]string, error) {
+const linuxMountInfoPath = "/proc/self/mountinfo"
+
+func linuxMounts() (map[string]mountedVolume, error) {
+	mounts, err := os.Open(linuxMountInfoPath)
+	if err != nil {
+		return nil, err
+	}
+	defer mounts.Close()
+	return readLinuxMounts(mounts)
+}
+
+func readLinuxMounts(file *os.File) (map[string]mountedVolume, error) {
 	ids, err := linuxVolumeIDs()
 	if err != nil {
 		return nil, err
 	}
-	data, err := os.ReadFile("/proc/self/mountinfo")
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		return nil, err
+	}
+	data, err := io.ReadAll(file)
 	if err != nil {
 		return nil, err
 	}
-	mounts := make(map[string]string)
+	return parseLinuxMountSnapshot(data, ids), nil
+}
+
+func parseLinuxMountSnapshot(data []byte, ids map[string]string) map[string]mountedVolume {
+	mounts := make(map[string]mountedVolume)
 	for line := range strings.Lines(string(data)) {
 		info, fs, found := strings.Cut(line, " - ")
 		fields, source := strings.Fields(info), strings.Fields(fs)
@@ -56,9 +80,12 @@ func linuxMounts() (map[string]string, error) {
 		if id == "" {
 			id = ids[unescapeMountField.Replace(source[1])]
 		}
-		mounts[unescapeMountField.Replace(fields[4])] = id
+		mounts[unescapeMountField.Replace(fields[4])] = mountedVolume{
+			id:       id,
+			instance: fields[0],
+		}
 	}
-	return mounts, nil
+	return mounts
 }
 
 func locateVolumePlatform(path string) (string, string, error) {
@@ -71,8 +98,8 @@ func locateVolumePlatform(path string) (string, string, error) {
 		return "", "", err
 	}
 	for root := path; ; root = filepath.Dir(root) {
-		if id, mounted := mounts[root]; mounted {
-			return id, root, nil
+		if volume, mounted := mounts[root]; mounted {
+			return volume.id, root, nil
 		}
 		if root == "/" {
 			return "", "", nil
@@ -85,8 +112,8 @@ func resolveVolumePlatform(volumeID, relativePath string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	for mount, id := range mounts {
-		if id == volumeID {
+	for mount, volume := range mounts {
+		if volume.id == volumeID {
 			path := filepath.Join(mount, relativePath)
 			if _, err := os.Stat(path); err == nil || !errors.Is(err, os.ErrNotExist) {
 				return path, nil
