@@ -6,7 +6,7 @@ import (
 	"hakolink/internal/transferfmt"
 )
 
-// ServeDownloadPage shows the shared file and lets the browser start its download.
+// ServeDownloadPage shows the file name, size, and a link to download it.
 func ServeDownloadPage(w http.ResponseWriter, r *http.Request, name string, size int64) {
 	data := struct {
 		Brand pageBrand

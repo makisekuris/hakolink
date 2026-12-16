@@ -18,10 +18,14 @@ func TestDownloadPageAndFileResponses(t *testing.T) {
 		page.Header().Get("Content-Disposition") != "" {
 		t.Fatalf("download page returned %d, headers %v", page.Code, page.Header())
 	}
-	for _, want := range []string{html.EscapeString(file.Name), "13 B", `href="?download=1" download`} {
-		if !strings.Contains(page.Body.String(), want) {
+	body := page.Body.String()
+	for _, want := range []string{html.EscapeString(file.Name), "13 B", `href="?download=1" download>下载文件</a>`} {
+		if !strings.Contains(body, want) {
 			t.Errorf("download page is missing %q", want)
 		}
+	}
+	if strings.Contains(body, "<script") || strings.Contains(body, "自动开始") {
+		t.Error("download page must wait for the visitor to activate the download link")
 	}
 	if page.Header().Get("Cache-Control") != "no-store" || page.Header().Get("Vary") != "Accept" {
 		t.Errorf("download page headers = %v", page.Header())
