@@ -41,6 +41,8 @@ type sharedFile struct {
 	link        history.Link
 	disposition string
 	active      []*Transfer
+	// Latest mount notification not yet consumed by an open operation.
+	pendingVolume *VolumeEvent
 	// Path checks for this generation apply in order. Readers watch contentChanged
 	// independently, including after revocation or removal from the list.
 	checkMu        sync.Mutex
@@ -120,6 +122,9 @@ func (s *Server) dropRef(f *sharedFile) {
 			s.closeErr = errors.Join(s.closeErr, err)
 		}
 		f.file = nil
+	}
+	if f.refs == 1 && !f.share.Revoked && f.pendingVolume != nil && f.pendingVolume.Mounted {
+		s.scheduleChecks([]*sharedFile{f})
 	}
 }
 

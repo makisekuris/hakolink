@@ -51,7 +51,8 @@ func TestRestartPreservesURLDeadlineAndAllowance(t *testing.T) {
 	}
 	s.serveHTTP(interruptedWriter{httptest.NewRecorder()}, httptest.NewRequest("GET", first.LinkPath, nil))
 	s = restartServer(t, s, target)
-	if got := s.CheckedLinks(first.LinkPath); len(got) != 1 || got[0].URL != url {
+	s.inFlight.Wait() // No explicit source check or download triggers recovery.
+	if got := s.Links(first.LinkPath); len(got) != 1 || got[0].URL != url {
 		t.Fatalf("original URL %s, restored links %+v", url, got)
 	}
 	if page := linkRequest(s, "GET", first.LinkPath, "text/html"); page.Code != http.StatusOK {

@@ -42,9 +42,13 @@ func (f *sharedFile) volumeUnavailable() bool {
 	return err != nil || volume != f.link.VolumeID
 }
 
-func (f *sharedFile) openForRestore(recovering bool) (*os.File, os.FileInfo, error) {
+func (f *sharedFile) openForRestore(recovering bool, event *VolumeEvent) (*os.File, os.FileInfo, error) {
 	path := f.share.Path
-	if recovering && f.link.VolumeID != "" {
+	if event != nil && event.Mounted && event.VolumeID != "" && event.VolumeID == f.link.VolumeID {
+		// A known returning drive supplies its root directly. Do not probe
+		// other mounted disks looking for the file.
+		path = filepath.Join(event.Root, filepath.FromSlash(f.link.RelativePath))
+	} else if recovering && f.link.VolumeID != "" && (event == nil || !event.Mounted) {
 		volume, _, err := locateVolume(path)
 		if err != nil || volume != f.link.VolumeID {
 			// A volume ID helps find a moved mount. If it changed, the
@@ -97,8 +101,8 @@ func (f *sharedFile) verifySource(file *os.File, info os.FileInfo, recovering bo
 
 // The caller holds checkMu and a reference. Only install a descriptor if
 // this publication is still enabled and unexpired after the filesystem I/O.
-func (s *Server) openSource(f *sharedFile, recovering bool) (bool, SourceKind) {
-	file, info, err := f.openForRestore(recovering)
+func (s *Server) openSource(f *sharedFile, recovering bool, event *VolumeEvent) (bool, SourceKind) {
+	file, info, err := f.openForRestore(recovering, event)
 	var meta history.File
 	var status SourceStatus
 	if err != nil {
@@ -118,7 +122,8 @@ func (s *Server) openSource(f *sharedFile, recovering bool) (bool, SourceKind) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.downloadOpen(f, time.Now()) {
+	// A newer mount notification supersedes the result of this read.
+	if s.downloadOpen(f, time.Now()) && f.pendingVolume == nil {
 		if refresh {
 			if err := s.store.RefreshSource(f.share.Path, meta); err != nil {
 				status = waitingSource(fmt.Sprintf("无法更新共享记录（%v）。", err))

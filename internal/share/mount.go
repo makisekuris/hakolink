@@ -24,6 +24,33 @@ func (e VolumeEvent) Affects(path, volumeID string) bool {
 	return err == nil && filepath.IsLocal(relative)
 }
 
+// VolumeChanged never opens a file on the caller's thread. A disconnect
+// invalidates outstanding checks immediately. A remount waits for the last
+// user of the old descriptor before checking the new one.
+func (s *Server) VolumeChanged(event VolumeEvent) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return
+	}
+	var ready []*sharedFile
+	for _, f := range s.byPath {
+		if !event.Affects(f.share.Path, f.link.VolumeID) {
+			continue
+		}
+		f.pendingVolume = &event
+		if !event.Mounted {
+			s.applySource(f, waitingSource("存储卷已断开。"))
+			continue
+		}
+		s.applySource(f, waitingSource("存储卷已接入，正在校验源文件。"))
+		if f.refs == 1 {
+			ready = append(ready, f)
+		}
+	}
+	s.scheduleChecks(ready)
+}
+
 // WatchVolumes blocks until cancellation or a system error. The initial
 // volume list is a baseline, not a second round of startup checks.
 func WatchVolumes(ctx context.Context, emit func(VolumeEvent)) error {

@@ -110,15 +110,15 @@ func (w *downloadWriter) reject() {
 		serveLinkNotFound(w.ResponseWriter, w.request, web.DownloadLink)
 		return
 	}
-	if w.admission == downloadSaveFailed {
+	if w.admission == downloadUnavailable {
 		http.Error(w.ResponseWriter, "暂时无法开始下载，请稍后重试。", http.StatusServiceUnavailable)
 		return
 	}
 	http.Error(w.ResponseWriter, "该链接正在发送文件，请稍后重试。", http.StatusConflict)
 }
 
-// A slow peer may already be blocking a socket write when another request or
-// the periodic check detects an edit. The deadline wakes that write immediately.
+// A slow peer may already be blocking a socket write when a drive disconnects
+// or another reader detects an edit. The deadline wakes that write immediately.
 func (w *downloadWriter) interruptOnChange() func() {
 	finished := make(chan struct{})
 	stop := context.AfterFunc(w.file.contentChanged, func() {

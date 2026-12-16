@@ -98,8 +98,7 @@ func sourceMetadata(file *os.File, info os.FileInfo) (history.File, error) {
 	}, err
 }
 
-// CheckSources refreshes published links and checks the contents of descriptors
-// still serving revoked links. Each reference keeps its descriptor open during I/O.
+// CheckSources explicitly checks every source, including draining transfers.
 func (s *Server) CheckSources() {
 	s.mu.Lock()
 	if s.closed {
@@ -108,13 +107,35 @@ func (s *Server) CheckSources() {
 	}
 	files := make([]*sharedFile, 0, len(s.files))
 	for _, f := range s.files {
-		f.refs++
 		files = append(files, f)
 	}
 	s.inFlight.Add(1)
 	s.mu.Unlock()
+	s.checkFiles(files, false)
+}
+
+// scheduleChecks is called under s.mu or during server initialization.
+func (s *Server) scheduleChecks(files []*sharedFile) {
+	if len(files) != 0 {
+		s.inFlight.Add(1)
+		go s.checkFiles(files, true)
+	}
+}
+
+func (s *Server) checkFiles(files []*sharedFile, pendingOnly bool) {
 	defer s.inFlight.Done()
 	for _, f := range files {
+		// Pin only the item being checked. A slow disk must not keep
+		// descriptors open on other drives. A foreground request may
+		// already have verified this item while it was queued.
+		s.mu.Lock()
+		if f.refs == 0 || s.closed || (pendingOnly && (f.share.Revoked || f.share.Source.Kind != SourceWaiting)) ||
+			(f.pendingVolume != nil && !f.pendingVolume.Mounted) {
+			s.mu.Unlock()
+			continue
+		}
+		f.refs++
+		s.mu.Unlock()
 		s.checkSource(f)
 		s.mu.Lock()
 		s.dropRef(f)
@@ -132,11 +153,13 @@ func (s *Server) checkSource(f *sharedFile) (bool, SourceKind) {
 	open := s.downloadOpen(f, time.Now())
 	if f.file == nil {
 		kind := f.share.Source.Kind
+		event := f.pendingVolume
+		f.pendingVolume = nil
 		s.mu.Unlock()
 		if !open {
 			return false, kind
 		}
-		return s.openSource(f, kind == SourceWaiting)
+		return s.openSource(f, kind == SourceWaiting, event)
 	}
 	if f.share.Source.Kind == SourceWaiting {
 		// Accepted requests have to release the previous descriptor first.
@@ -185,11 +208,11 @@ func (s *Server) checkSource(f *sharedFile) (bool, SourceKind) {
 	s.applySource(f, status)
 	// With no other reader, recheck a timestamp change in this request.
 	// Otherwise let accepted readers finish or abort before replacing the handle.
-	if status.Kind == SourceWaiting && f.refs == 2 && s.downloadOpen(f, time.Now()) {
+	if status.Kind == SourceWaiting && f.pendingVolume == nil && f.refs == 2 && s.downloadOpen(f, time.Now()) {
 		s.closeErr = errors.Join(s.closeErr, f.file.Close())
 		f.file = nil
 		s.mu.Unlock()
-		return s.openSource(f, true)
+		return s.openSource(f, true, nil)
 	}
 	defer s.mu.Unlock()
 	return s.downloadOpen(f, time.Now()), f.share.Source.Kind

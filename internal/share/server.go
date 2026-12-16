@@ -74,11 +74,14 @@ func Start(addresses []lan.Address, port uint16, store *history.Store) (*Server,
 		byKey:         make(map[string]*sharedFile),
 		byPath:        make(map[string]*sharedFile),
 	}
+	toCheck := make([]*sharedFile, 0, len(saved))
 	for _, row := range saved {
 		s.addDownload(row.Link.ID, row.File, row.Link, row.UsedRequests, SourceStatus{
 			Kind: SourceWaiting, Detail: "正在校验源文件，校验通过后将自动恢复共享。",
 		})
+		toCheck = append(toCheck, s.byKey[row.Link.ID])
 	}
+	s.scheduleChecks(toCheck)
 	s.http = &http.Server{
 		Handler:           http.HandlerFunc(s.serveHTTP),
 		ReadHeaderTimeout: 10 * time.Second,
@@ -87,9 +90,6 @@ func Start(addresses []lan.Address, port uint16, store *history.Store) (*Server,
 	s.serveDone = make(chan error, len(bound.listeners))
 	for _, listener := range bound.listeners {
 		go func() { s.serveDone <- s.http.Serve(listener) }()
-	}
-	if len(saved) > 0 {
-		go s.CheckSources()
 	}
 	return s, nil
 }

@@ -17,7 +17,7 @@ const (
 	downloadAccepted
 	downloadClosed
 	downloadBusy
-	downloadSaveFailed
+	downloadUnavailable
 )
 
 // A response can still send bytes after removal without a history reservation.
@@ -40,6 +40,11 @@ func (s *Server) beginDownload(f *sharedFile, t *Transfer, userAgent string) dow
 	if limits != (history.ShareLimits{}) && !s.downloadOpen(f, time.Now()) {
 		return downloadClosed
 	}
+	// A drive can disconnect between source verification and the first
+	// response header. Do not reserve a download for a stale handle.
+	if f.contentChanged.Err() != nil {
+		return downloadUnavailable
+	}
 	if limits.SingleUse() && len(f.active) > 0 {
 		return downloadBusy
 	}
@@ -49,7 +54,7 @@ func (s *Server) beginDownload(f *sharedFile, t *Transfer, userAgent string) dow
 		id, err := s.store.Begin(f.share.File, t.attempt(userAgent))
 		if err != nil {
 			log.Printf("保存下载次数失败（%v）", err)
-			return downloadSaveFailed
+			return downloadUnavailable
 		}
 		t.DownloadID = id
 		f.active = append(f.active, t)
@@ -75,6 +80,8 @@ func (s *Server) finishDownload(f *sharedFile, t *Transfer, userAgent string, co
 	attempt := t.attempt(userAgent)
 	attempt.EndedAt = time.Now()
 	switch {
+	case f.pendingVolume != nil:
+		attempt.Status = history.Interrupted
 	case f.contentChanged.Err() != nil:
 		attempt.Status = history.SourceModified
 	case complete:
