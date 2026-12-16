@@ -73,9 +73,8 @@ func TestArchivedSourceWarningAndRecovery(t *testing.T) {
 	if err := os.Rename(file.Path, moved); err != nil {
 		t.Fatal(err)
 	}
-	v.Advance(time.Minute)
+	a.sharing.VolumeChanged(share.VolumeEvent{Root: dir, Mounted: false})
 	click("共享文件")
-	nextSourceUpdate(t, updates)()
 	v.Frame()
 	reason := sharing.SourceReason(share.SourceStatus{Kind: share.SourceMissing})
 	for _, theme := range []*ui.Theme{components.Theme(ui.LightTheme()), components.Theme(ui.DarkTheme())} {
@@ -117,7 +116,7 @@ func TestArchivedSourceWarningAndRecovery(t *testing.T) {
 	if err := os.Rename(moved, file.Path); err != nil {
 		t.Fatal(err)
 	}
-	v.Advance(30 * time.Second)
+	a.sharing.VolumeChanged(share.VolumeEvent{Root: dir, Mounted: true})
 	nextSourceUpdate(t, updates)()
 	a.server = &share.Server{}
 	v.Frame()

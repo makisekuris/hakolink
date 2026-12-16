@@ -18,7 +18,7 @@ const windowMargin = 32
 func (a *application) view(c *ui.Context) {
 	c.SetTheme(components.Theme(c.Theme()))
 	shares, receiver := a.sharingView(), a.receiveView()
-	files := shares.Files(c, a.tab == 0)
+	files := shares.Files()
 	var logo ui.Element
 	content := ui.Column(c).Fill().Gap(30).Children(func() {
 		logo = a.windowHeader(c)

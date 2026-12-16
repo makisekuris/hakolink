@@ -22,7 +22,7 @@ import (
 func formTester(v View, width, height int) *ui.Tester {
 	return ui.NewTester(func(c *ui.Context) {
 		c.SetTheme(components.Theme(c.Theme()))
-		files := v.Files(c, true)
+		files := v.Files()
 		v.List(c, files, true)
 		v.Dialogs(c, files)
 	}, width, height)

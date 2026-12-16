@@ -66,7 +66,6 @@ func (a *application) windowReady(invalidate func()) {
 			live = a.server.Snapshot()
 		}
 		a.sharing.WatchSources(a.window.Update, a.history.Files(), live)
-		a.window.OnFocus(a.sharing.RefreshSources)
 	}
 	invalidate()
 }
@@ -92,7 +91,27 @@ func (a *application) start(invalidate func()) {
 	a.networkIssue = errors.Join(discoverErr, errors.Join(server.BindFailures()...))
 	a.serving, a.cancel = context.WithCancel(context.Background())
 	go watchTransfers(server, a.history, a.serving.Done(), invalidate)
-	go sharing.WatchSharedSources(server, a.serving.Done())
+}
+
+// Volume notifications belong to the window, including when the service
+// is stopped. Resolve the current server only on the UI thread.
+func (a *application) watchVolumes(ctx context.Context) {
+	err := share.WatchVolumes(ctx, func(event share.VolumeEvent) {
+		a.window.Update(func() {
+			if ctx.Err() != nil {
+				return
+			}
+			if a.server != nil {
+				a.server.VolumeChanged(event)
+			}
+			a.sharing.VolumeChanged(event)
+		})
+	})
+	if err != nil && ctx.Err() == nil {
+		a.window.Update(func() {
+			a.report("无法监听存储卷变化", "下载时仍会校验源文件。\n"+err.Error())
+		})
+	}
 }
 
 // Invalidate schedules a main-thread frame. The view reads a fresh snapshot

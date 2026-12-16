@@ -4,14 +4,13 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/egoist/mygo/ui"
-
 	"hakolink/internal/history"
 	"hakolink/internal/share"
 )
 
-// Files refreshes live and saved files each frame. Only visible lists poll archived files.
-func (v View) Files(c *ui.Context, visible bool) []share.Share {
+// Files merges live and saved rows. Rendering never checks the filesystem;
+// source checks are started at launch or in response to a volume event.
+func (v View) Files() []share.Share {
 	p := v.Panel
 	v.finishPublication()
 	var saved []history.Summary
@@ -24,7 +23,7 @@ func (v View) Files(c *ui.Context, visible bool) []share.Share {
 	}
 	files := FilesByPath(saved, live)
 	if p.sources != nil {
-		p.sources.frame(c, files, visible)
+		p.sources.merge(files)
 	}
 	return files
 }

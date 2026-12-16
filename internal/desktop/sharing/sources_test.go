@@ -24,27 +24,18 @@ func nextSourceUpdate(t *testing.T, updates <-chan func()) func() {
 	}
 }
 
-func TestArchivePollingResumesWithSharingTab(t *testing.T) {
+func TestArchivedSourcesCheckOnlyAtStartup(t *testing.T) {
 	updates := make(chan func(), 1)
 	file := history.File{Path: filepath.Join(t.TempDir(), "file.txt"), Name: "file.txt"}
 	panel := &Panel{}
 	panel.WatchSources(func(update func()) { updates <- update }, []history.Summary{{File: file}}, nil)
 	nextSourceUpdate(t, updates)()
-	visible := false
-	v := ui.NewTester(func(c *ui.Context) {
-		panel.sources.frame(c, []share.Share{{File: file}}, visible)
-	}, 600, 420)
-	v.Advance(2 * archiveCheckInterval)
-	v.Frame()
-	if panel.sources.running {
-		t.Fatal("hidden file list started a periodic check")
+	panel.sources.merge([]share.Share{{File: file}})
+	select {
+	case <-updates:
+		t.Fatal("rendering the file list started another source check")
+	case <-time.After(100 * time.Millisecond):
 	}
-	visible = true
-	v.Frame()
-	if !panel.sources.running {
-		t.Fatal("returning to the file list did not refresh sources")
-	}
-	nextSourceUpdate(t, updates)()
 }
 
 func TestWatchSourcesSkipsRestoredLiveLinks(t *testing.T) {
@@ -55,8 +46,8 @@ func TestWatchSourcesSkipsRestoredLiveLinks(t *testing.T) {
 	}
 	panel := &Panel{}
 	panel.WatchSources(func(func()) { t.Fatal("restored link was archived for a duplicate check") }, []history.Summary{{File: file}}, []share.Share{live})
-	if panel.sources.running || len(panel.sources.files) != 0 {
-		t.Fatalf("restored live link entered archive polling: running=%t files=%v", panel.sources.running, panel.sources.files)
+	if len(panel.sources.files) != 0 {
+		t.Fatalf("restored live link entered archive polling: files=%v", panel.sources.files)
 	}
 }
 

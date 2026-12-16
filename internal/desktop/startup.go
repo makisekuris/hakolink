@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -41,6 +42,8 @@ func Run(addresses func() ([]lan.Address, error)) error {
 	})
 	var startupErr, closeErr error
 	var stopIconUpdates func()
+	volumes, stopVolumes := context.WithCancel(context.Background())
+	defer stopVolumes()
 	mygo.App.WhenReady(func() {
 		a.history, startupErr = openDesktopData(adjacent, issue, pickDataDirectory)
 		if a.history == nil {
@@ -63,9 +66,11 @@ func Run(addresses func() ([]lan.Address, error)) error {
 		})
 		a.updateAppIcon()
 		stopIconUpdates = mygo.Theme.OnUpdated(a.updateAppIcon)
+		go a.watchVolumes(volumes)
 		a.windowReady(a.window.Invalidate)
 	})
 	mygo.App.OnQuit(func() {
+		stopVolumes()
 		if stopIconUpdates != nil {
 			stopIconUpdates()
 		}

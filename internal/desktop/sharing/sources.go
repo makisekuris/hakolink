@@ -1,8 +1,6 @@
 package sharing
 
 import (
-	"time"
-
 	"github.com/egoist/mygo/ui"
 
 	"hakolink/internal/history"
@@ -12,14 +10,14 @@ import (
 // The window owns these results. Each saved version gets a separate slot.
 // A worker finishing after a removal or republication can only update its old slot.
 type archiveSources struct {
-	update          func(func())
-	files           map[history.File]*share.SourceStatus
-	running, queued bool
-	visible         bool
-	next            time.Time
+	update func(func())
+	files  map[history.File]*archiveSourceSlot
 }
 
-const archiveCheckInterval = 30 * time.Second
+type archiveSourceSlot struct {
+	status   share.SourceStatus
+	checking bool
+}
 
 var sourceProblemMark = ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
 	stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9.5"/>
@@ -28,98 +26,107 @@ var sourceProblemMark = ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" fill="n
 // WatchSources initializes the archived-source slots and starts the first
 // check. The callback must schedule work on the UI thread.
 func (p *Panel) WatchSources(update func(func()), saved []history.Summary, live []share.Share) {
-	p.sources = &archiveSources{update: update, visible: true, next: time.Now().Add(archiveCheckInterval)}
+	p.sources = &archiveSources{
+		update: update,
+		files:  make(map[history.File]*archiveSourceSlot),
+	}
 	p.sources.merge(FilesByPath(saved, live))
 	p.sources.refresh()
 }
 
-// RefreshSources starts a source check immediately, or queues one behind the
-// currently running check.
-func (p *Panel) RefreshSources() {
-	if p.sources != nil {
-		p.sources.refresh()
+func (s *archiveSources) merge(rows []share.Share) {
+	if s.files == nil {
+		s.files = make(map[history.File]*archiveSourceSlot)
 	}
-}
-
-func (s *archiveSources) merge(rows []share.Share) bool {
-	archived := make(map[history.File]*share.SourceStatus)
-	added := false
+	archived := make(map[history.File]*archiveSourceSlot)
 	for i := range rows {
 		row := &rows[i]
 		if hasShareLink(*row) {
 			continue
 		}
-		status := s.files[row.File]
-		if status == nil {
-			status = new(share.SourceStatus)
-			// A revoked link may still have readers. Show a problem already
-			// observed by the server while the fresh path check is running.
-			if row.Revoked && row.Source.Kind != share.SourceOK {
-				*status = row.Source
+		slot := s.files[row.File]
+		if slot == nil {
+			slot = new(archiveSourceSlot)
+			// A revoked link may still have readers. Preserve the last source
+			// observation instead of starting a new check as a side effect of
+			// rendering the row.
+			if row.Source.Kind != share.SourceUnchecked {
+				slot.status = row.Source
 			}
-			added = true
 		}
-		archived[row.File] = status
-		row.Source = *status
+		archived[row.File] = slot
+		row.Source = slot.status
 	}
 	s.files = archived
-	return added
-}
-
-func (s *archiveSources) frame(c *ui.Context, rows []share.Share, shareTab bool) {
-	added := s.merge(rows)
-	now := c.Now()
-	visible := shareTab && !c.WindowHidden()
-	if added || (visible && (!s.visible || !now.Before(s.next))) {
-		s.refresh()
-		s.next = now.Add(archiveCheckInterval)
-	}
-	s.visible = visible
-	if visible && len(s.files) > 0 {
-		c.After(s.next.Sub(now))
-	}
 }
 
 func (s *archiveSources) refresh() {
-	if len(s.files) == 0 {
+	var files map[history.File]*archiveSourceSlot
+	for file, slot := range s.files {
+		if !slot.checking {
+			if files == nil {
+				files = make(map[history.File]*archiveSourceSlot)
+			}
+			slot.checking = true
+			files[file] = slot
+		}
+	}
+	s.refreshFiles(files)
+}
+
+func (s *archiveSources) refreshFiles(files map[history.File]*archiveSourceSlot) {
+	if len(files) == 0 {
 		return
 	}
-	if s.running {
-		s.queued = true
-		return
-	}
-	s.running = true
-	files := s.files
 	go func() {
-		results := make(map[*share.SourceStatus]share.SourceStatus, len(files))
-		for file, slot := range files {
-			results[slot] = share.CheckSource(file)
+		results := make(map[history.File]share.SourceStatus, len(files))
+		for file := range files {
+			results[file] = share.CheckSource(file)
 		}
 		s.update(func() {
-			for slot, result := range results {
-				*slot = result
-			}
-			s.running = false
-			if s.queued {
-				s.queued = false
-				s.refresh()
+			for file, slot := range files {
+				if current := s.files[file]; current != slot {
+					continue
+				}
+				slot.status = results[file]
+				slot.checking = false
 			}
 		})
 	}()
 }
 
-// WatchSharedSources keeps active and draining links' source snapshots fresh.
-func WatchSharedSources(server *share.Server, done <-chan struct{}) {
-	timer := time.NewTicker(2 * time.Second)
-	defer timer.Stop()
-	for {
-		select {
-		case <-done:
-			return
-		case <-timer.C:
-			server.CheckSources()
-		}
+// VolumeChanged updates only archived rows affected by a storage event. The
+// event arrives on the UI thread; mount checks run independently so a slow
+// volume cannot delay checks for other rows.
+func (p *Panel) VolumeChanged(event share.VolumeEvent) {
+	s := p.sources
+	if s == nil {
+		return
 	}
+	var mounted map[history.File]*archiveSourceSlot
+	for file := range s.files {
+		if !event.Affects(file.Path, "") {
+			continue
+		}
+		if !event.Mounted {
+			// Replacing the slot fences a result from a check that started
+			// before the unmount notification.
+			s.files[file] = &archiveSourceSlot{status: share.SourceStatus{Kind: share.SourceMissing}}
+			continue
+		}
+		fresh := &archiveSourceSlot{status: share.SourceStatus{Kind: share.SourceUnchecked}, checking: true}
+		s.files[file] = fresh
+		if mounted == nil {
+			mounted = make(map[history.File]*archiveSourceSlot)
+		}
+		mounted[file] = fresh
+	}
+	s.refreshFiles(mounted)
+}
+
+func (s *archiveSources) checking(file history.File) bool {
+	slot := s.files[file]
+	return slot != nil && slot.checking
 }
 
 // SourceReason turns a source status into the explanation shown by the desktop.

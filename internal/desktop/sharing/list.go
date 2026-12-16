@@ -98,7 +98,7 @@ func (v View) file(c *ui.Context, file share.Share) {
 func (p *Panel) fileLinkControl(file share.Share, running bool) fileLinkControl {
 	open := hasShareLink(file)
 	sharing := Published(file)
-	ready := file.Source.Kind == share.SourceOK || (p.sources == nil && file.Source.Kind == share.SourceUnchecked)
+	checking := p.sources != nil && p.sources.checking(file.File)
 	label, hint := "未共享", "重新开启共享后，持有原链接的人可以再次下载"
 	if sharing {
 		label, hint = "共享中", "关闭共享，已开始的下载可以继续"
@@ -108,15 +108,15 @@ func (p *Panel) fileLinkControl(file share.Share, running bool) fileLinkControl 
 		} else {
 			label, hint = "已暂停", "暂时无法下载，点击可关闭共享"
 		}
+	} else if checking {
+		label, hint = "检查中", "正在检查源文件"
 	} else if reason := SourceReason(file.Source); reason != "" {
 		hint = reason
-	} else if !ready {
-		label, hint = "检查中", "正在检查源文件"
 	} else if !running {
 		hint = "启动服务后可开启共享"
 	}
 	return fileLinkControl{
-		open: open, available: sharing, disabled: !running || (!open && (!ready || p.busy())),
+		open: open, available: sharing, disabled: !running || (!open && (checking || p.busy())),
 		status: label, hint: hint,
 	}
 }
