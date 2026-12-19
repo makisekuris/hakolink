@@ -6,23 +6,47 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+
+	"github.com/adrg/xdg"
 )
 
-// portableDataDirectory returns the sibling path even when the directory is
-// missing or unusable. A missing directory reports os.ErrNotExist.
+func defaultDataDirectory() (string, error) {
+	switch runtime.GOOS {
+	case "linux":
+		// xdg uses / as the home directory when HOME is missing.
+		if !filepath.IsAbs(os.Getenv("XDG_DATA_HOME")) && !filepath.IsAbs(os.Getenv("HOME")) {
+			return "", errors.New("无法确定数据目录，请将 XDG_DATA_HOME 或 HOME 设为绝对路径")
+		}
+		return ensureDataDirectory(filepath.Join(xdg.DataHome, "hakolink"), os.MkdirAll)
+	case "darwin":
+		base, err := os.UserConfigDir()
+		if err != nil {
+			return "", err
+		}
+		return ensureDataDirectory(filepath.Join(base, appName), os.MkdirAll)
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	return portableDataDirectory(executable)
+}
+
 func portableDataDirectory(executable string) (string, error) {
 	if !filepath.IsAbs(executable) {
 		return "", fmt.Errorf("程序路径 %q 必须是绝对路径", executable)
 	}
-	parent := filepath.Dir(executable)
-	if runtime.GOOS == "darwin" && filepath.Base(parent) == "MacOS" {
-		contents := filepath.Dir(parent)
-		bundle := filepath.Dir(contents)
-		if filepath.Base(contents) == "Contents" && filepath.Ext(bundle) == ".app" {
-			parent = filepath.Dir(bundle)
-		}
+	return ensureDataDirectory(filepath.Join(filepath.Dir(executable), "hakolink_data"), os.Mkdir)
+}
+
+func ensureDataDirectory(dir string, mkdir func(string, os.FileMode) error) (string, error) {
+	err := checkDataDirectory(dir)
+	if !errors.Is(err, os.ErrNotExist) {
+		return dir, err
 	}
-	dir := filepath.Join(parent, "hakolink_data")
+	if err := mkdir(dir, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
+		return dir, err
+	}
 	return dir, checkDataDirectory(dir)
 }
 

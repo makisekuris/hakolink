@@ -3,7 +3,6 @@ package desktop
 import (
 	"context"
 	"errors"
-	"os"
 	"path/filepath"
 
 	"github.com/egoist/mygo"
@@ -22,15 +21,11 @@ func Run(addresses func() ([]lan.Address, error)) error {
 	if !mygo.App.RequestSingleInstanceLock() {
 		return nil
 	}
-	executable, err := os.Executable()
-	if err != nil {
-		return err
-	}
-	adjacent, issue := portableDataDirectory(executable)
+	dataDir, issue := defaultDataDirectory()
 	// MyGo sets up crash logging before the native folder picker is available.
 	// Its path overrides use the directory as supplied, without creating it.
-	mygo.App.SetPath(mygo.PathLogs, adjacent)
-	mygo.App.SetPath(mygo.PathUserData, adjacent)
+	mygo.App.SetPath(mygo.PathLogs, dataDir)
+	mygo.App.SetPath(mygo.PathUserData, dataDir)
 	mygo.App.SetLanguages("zh-Hans")
 
 	a := &application{addresses: addresses, startupMark: &startupMark{}}
@@ -45,7 +40,7 @@ func Run(addresses func() ([]lan.Address, error)) error {
 	volumes, stopVolumes := context.WithCancel(context.Background())
 	defer stopVolumes()
 	mygo.App.WhenReady(func() {
-		a.history, startupErr = openDesktopData(adjacent, issue, pickDataDirectory)
+		a.history, startupErr = openDesktopData(dataDir, issue, pickDataDirectory)
 		if a.history == nil {
 			mygo.App.Quit()
 			return
@@ -82,9 +77,6 @@ func Run(addresses func() ([]lan.Address, error)) error {
 
 // A nil store and nil error mean the owner cancelled the folder picker.
 func openDesktopData(dir string, issue error, pick func(error) (string, error)) (*history.Store, error) {
-	if errors.Is(issue, os.ErrNotExist) {
-		dir, issue = "", nil
-	}
 	for {
 		if dir != "" && issue == nil {
 			store, err := history.Open(filepath.Join(dir, "history.json"))

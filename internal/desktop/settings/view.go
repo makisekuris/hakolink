@@ -17,6 +17,7 @@ type View struct {
 	NotificationIssue                  string
 	Start                              func(invalidate func())
 	Stop                               func() error
+	OpenFolder                         func(string) error
 	ApplyAppearance                    func(mygo.ThemeSource)
 	Report                             func(title, detail string)
 	Version                            func(*ui.Context)
@@ -35,6 +36,17 @@ func (v View) chooseDirectory() {
 			v.form.directory = path
 		}
 	})
+}
+
+func (v View) openDataDirectory() {
+	dir, err := mygo.App.Path(mygo.PathUserData)
+	if err != nil {
+		v.Report("无法获取数据目录", err.Error())
+		return
+	}
+	if err := v.OpenFolder(dir); err != nil {
+		v.Report("无法打开数据目录", err.Error())
+	}
 }
 
 func (v View) Dialog(c *ui.Context) {
@@ -106,6 +118,11 @@ func (v View) sections(c *ui.Context) {
 		if issue := v.NotificationIssue; issue != "" {
 			ui.Text(c, issue).FontSize(13).TextColor(t.TextMuted).Selectable()
 		}
+	})
+	ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
+		ui.Text(c, "设置和共享历史保存在这里。").Grow(1).MinWidth(0).
+			FontSize(13).TextColor(t.TextMuted)
+		components.Button(c, "打开数据目录", components.Outline, false).OnClick(v.openDataDirectory)
 	})
 	v.service(c)
 	if err := v.HistoryErr; err != nil {
