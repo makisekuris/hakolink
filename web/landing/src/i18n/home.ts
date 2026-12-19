@@ -1,7 +1,7 @@
 import type { Locale } from './locale'
 
 const en = {
-  title: 'HakoLink · Local file sharing',
+  title: 'HakoLink - Local file sharing',
   description:
     'Send and receive files on your local network. Install HakoLink on one computer and share a link. Everyone else just needs a browser. Available for macOS, Windows and Linux.',
   skip: 'Skip to content',
@@ -33,7 +33,7 @@ const en = {
 export const home = {
   en,
   'zh-CN': {
-    title: 'HakoLink · 局域网文件收发',
+    title: 'HakoLink - 发送数据，本地传输',
     description:
       '用 HakoLink 在同一局域网内收发文件。只需一台电脑安装，对方用浏览器打开链接即可下载或上传。支持 macOS、Windows 和 Linux。',
     skip: '跳至正文',
@@ -60,7 +60,7 @@ export const home = {
     top: '回到顶部',
   },
   ja: {
-    title: 'HakoLink · LAN 内でファイルを送受信',
+    title: 'HakoLink - LAN 内でファイルを送受信',
     description:
       '同じネットワーク内でファイルを送受信。パソコン 1 台に HakoLink をインストールすれば、相手はブラウザーでリンクを開くだけでファイルを送受信できます。macOS、Windows、Linux に対応。',
     skip: '本文へ移動',
