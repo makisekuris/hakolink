@@ -36,29 +36,42 @@ func (s *Server) serveDownload(out http.ResponseWriter, r *http.Request, id stri
 		web.ServeDownloadPage(out, r, name, size)
 		return
 	}
-	f := s.acquireDownload(id)
+	s.serveFile(out, r, s.acquireDownload(id), nil)
+}
+
+// Direct and group downloads share the same pinned publication and accounting.
+// The group route always sends the file, even for a browser's HTML request.
+// The result reports a complete send, not whether the browser saved the file.
+func (s *Server) serveFile(out http.ResponseWriter, r *http.Request, f *sharedFile, group *groupDownload) bool {
 	if f == nil {
 		serveLinkNotFound(out, r, web.DownloadLink)
-		return
+		return false
 	}
 	defer s.releaseDownload(f)
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		setPrivateLinkHeaders(out.Header())
 		out.Header().Set("Allow", "GET, HEAD")
 		http.Error(out, "Method Not Allowed", http.StatusMethodNotAllowed)
-		return
+		return false
 	}
 
 	open, source := s.checkSource(f)
 	if !open {
 		serveLinkNotFound(out, r, web.DownloadLink)
-		return
+		return false
 	}
 	if source == SourceUnavailable || source == SourceWaiting {
+		if group != nil && !s.groupDownloadOpen(f, group) {
+			serveLinkNotFound(out, r, web.DownloadLink)
+			return false
+		}
 		setPrivateLinkHeaders(out.Header())
 		http.Error(out, http.StatusText(http.StatusServiceUnavailable), http.StatusServiceUnavailable)
-		return
+		return false
 	}
-	out.Header().Add("Vary", "Accept")
+	if group == nil {
+		out.Header().Add("Vary", "Accept")
+	}
 	out.Header().Set("X-Content-Type-Options", "nosniff")
 	// A single send completes with one whole-file response, including on retry.
 	// Negotiate the landing page above using the client's original headers.
@@ -66,7 +79,7 @@ func (s *Server) serveDownload(out http.ResponseWriter, r *http.Request, id stri
 		r = r.Clone(r.Context())
 		r.Header.Del("Range")
 	}
-	w := &downloadWriter{ResponseWriter: out, server: s, file: f, request: r}
+	w := &downloadWriter{ResponseWriter: out, server: s, file: f, request: r, group: group}
 	if r.Method == http.MethodGet {
 		w.transfer = Transfer{IP: peerIP(r), StartedAt: time.Now()}
 		defer func() {
@@ -82,7 +95,7 @@ func (s *Server) serveDownload(out http.ResponseWriter, r *http.Request, id stri
 	content := io.NewSectionReader(f.file, 0, f.share.Size)
 	http.ServeContent(w, r, f.share.Name, f.share.ModifiedAt, content)
 	if w.admission != downloadAccepted {
-		return
+		return false
 	}
 	// ServeContent ignores io.CopyN's error. Abort the HTTP stream instead of
 	// letting net/http flush a buffered body or signal orderly completion.
@@ -97,12 +110,14 @@ func (s *Server) serveDownload(out http.ResponseWriter, r *http.Request, id stri
 		}
 		w.complete = err == nil || errors.Is(err, http.ErrNotSupported)
 	}
+	return w.complete
 }
 
 type downloadWriter struct {
 	http.ResponseWriter
 	server       *Server
 	file         *sharedFile
+	group        *groupDownload
 	request      *http.Request
 	transfer     Transfer
 	admission    downloadAdmission
@@ -158,6 +173,10 @@ func (w *downloadWriter) checkContent() bool {
 }
 
 func (w *downloadWriter) WriteHeader(status int) {
+	if w.group != nil {
+		// ServeContent strips Cache-Control from its range error responses.
+		setPrivateLinkHeaders(w.Header())
+	}
 	if status == http.StatusOK || status == http.StatusPartialContent {
 		w.Header().Set("Content-Disposition", w.file.disposition)
 		if w.file.share.Limits.SingleUse() {
@@ -170,12 +189,16 @@ func (w *downloadWriter) WriteHeader(status int) {
 			}
 			w.transfer.TotalBytes = length
 			w.transfer.Offset = responseOffset(status, w.request.Header.Get("Range"), w.Header().Get("Content-Range"))
-			w.admission = w.server.beginDownload(w.file, &w.transfer, w.request.UserAgent())
-			if w.admission != downloadAccepted {
-				w.reject()
-				return
-			}
+			w.admission = w.server.beginDownload(w.file, &w.transfer, w.request.UserAgent(), w.group)
 		}
+	}
+	if w.group != nil && w.admission != downloadAccepted && w.admission != downloadClosed &&
+		!w.server.groupDownloadOpen(w.file, w.group) {
+		w.admission = downloadClosed
+	}
+	if w.admission != noDownload && w.admission != downloadAccepted {
+		w.reject()
+		return
 	}
 	w.ResponseWriter.WriteHeader(status)
 }

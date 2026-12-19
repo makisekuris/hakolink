@@ -76,7 +76,7 @@ func (s *Server) shareFile(path string, saved *history.File, limits history.Shar
 				}
 			}
 		}
-		row, retry, err := s.publish(path, saved, limits, f)
+		row, retry, err := s.publish(path, saved, limits, f, nil)
 		if err != nil || !retry {
 			return row, err
 		}
@@ -92,7 +92,7 @@ func checkSavedSelection(saved *history.File, current history.File) error {
 	return nil
 }
 
-func (s *Server) publish(path string, saved *history.File, limits history.ShareLimits, previous *sharedFile) (row Share, retry bool, err error) {
+func (s *Server) publish(path string, saved *history.File, limits history.ShareLimits, previous *sharedFile, expected *history.Summary) (row Share, retry bool, err error) {
 	file, info, err := openRegularSource(path)
 	if err != nil {
 		return Share{}, false, err
@@ -144,7 +144,12 @@ func (s *Server) publish(path string, saved *history.File, limits history.ShareL
 			return Share{}, false, fmt.Errorf("%q 与上次分享的文件版本不符", path)
 		}
 	}
-	if err := s.store.RecordShare(meta, link); err != nil {
+	if expected != nil {
+		err = s.store.RecordGroupShare(*expected, meta, link)
+	} else {
+		err = s.store.RecordShare(meta, link)
+	}
+	if err != nil {
 		return Share{}, false, err
 	}
 	s.mu.Lock()

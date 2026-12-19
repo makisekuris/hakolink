@@ -87,7 +87,7 @@ func TestRemountWaitsForStaleHandleAndChecksContent(t *testing.T) {
 		t.Fatal("failed to acquire source")
 	}
 	reader := &Transfer{IP: "127.0.0.1", StartedAt: time.Now(), TotalBytes: uint64(link.Size)}
-	if s.beginDownload(f, reader, "") != downloadAccepted {
+	if s.beginDownload(f, reader, "", nil) != downloadAccepted {
 		t.Fatal("could not start download")
 	}
 	event := VolumeEvent{Root: filepath.Dir(path)}
@@ -95,7 +95,7 @@ func TestRemountWaitsForStaleHandleAndChecksContent(t *testing.T) {
 	if f.share.Source.Kind != SourceWaiting {
 		t.Fatal("disconnect did not suspend downloads")
 	}
-	if s.beginDownload(f, &Transfer{}, "") != downloadUnavailable {
+	if s.beginDownload(f, &Transfer{}, "", nil) != downloadUnavailable {
 		t.Fatal("disconnect before admission consumed a download")
 	}
 	event.Mounted = true

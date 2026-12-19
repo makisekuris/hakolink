@@ -47,11 +47,16 @@ func handlerServer(t *testing.T) *Server {
 
 func addFile(t *testing.T, s *Server, name string, data []byte) (string, Share) {
 	t.Helper()
+	return addLimitedFile(t, s, name, data, history.ShareLimits{})
+}
+
+func addLimitedFile(t *testing.T, s *Server, name string, data []byte, limits history.ShareLimits) (string, Share) {
+	t.Helper()
 	path := filepath.Join(t.TempDir(), name)
 	if err := os.WriteFile(path, data, 0600); err != nil {
 		t.Fatal(err)
 	}
-	f, err := s.Share(path)
+	f, err := s.ShareWithLimits(path, limits)
 	if err != nil {
 		t.Fatal(err)
 	}

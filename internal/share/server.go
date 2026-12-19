@@ -31,6 +31,7 @@ type Server struct {
 	files     map[string]*sharedFile // All generations, including those still draining.
 	byKey     map[string]*sharedFile // Only the current publication for each URL.
 	byPath    map[string]*sharedFile // Published links, including temporarily unavailable sources.
+	batch     *groupBatchSlot        // One batch file across all groups and listeners.
 	inbox     inbox
 	closed    bool
 	inFlight  sync.WaitGroup
@@ -55,10 +56,22 @@ func Start(addresses []lan.Address, port uint16, store *history.Store) (*Server,
 		}
 	}
 
-	saved := restorableLinks(store.Files(), time.Now())
+	catalog := store.Catalog()
+	saved := restorableLinks(catalog.Files, time.Now())
 	var previous uint16
 	if len(saved) > 0 && saved[0].Link.PreferredPort == port {
 		previous = saved[0].Link.Port
+	} else if len(saved) == 0 {
+		// An open group page has an address even when all files are off.
+		var latest history.GroupLink
+		for _, g := range catalog.Groups {
+			if g.Link.Enabled && g.Link.OpenedAt.After(latest.OpenedAt) {
+				latest = g.Link
+			}
+		}
+		if latest.PreferredPort == port {
+			previous = latest.Port
+		}
 	}
 	bound, err := reservePort(candidates, port, previous, listenIPv4)
 	if err != nil {

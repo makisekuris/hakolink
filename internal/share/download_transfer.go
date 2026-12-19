@@ -1,6 +1,7 @@
 package share
 
 import (
+	"errors"
 	"log"
 	"slices"
 	"time"
@@ -31,13 +32,13 @@ func (t *Transfer) attempt(userAgent string) history.Attempt {
 }
 
 // beginDownload reserves the allowance and history together across all listeners.
-func (s *Server) beginDownload(f *sharedFile, t *Transfer, userAgent string) downloadAdmission {
+func (s *Server) beginDownload(f *sharedFile, t *Transfer, userAgent string, group *groupDownload) downloadAdmission {
 	s.historyMu.Lock()
 	defer s.historyMu.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	limits := f.share.Limits
-	if limits != (history.ShareLimits{}) && !s.downloadOpen(f, time.Now()) {
+	if (group != nil || limits != (history.ShareLimits{})) && !s.downloadOpen(f, time.Now()) {
 		return downloadClosed
 	}
 	// A drive can disconnect between source verification and the first
@@ -51,7 +52,16 @@ func (s *Server) beginDownload(f *sharedFile, t *Transfer, userAgent string) dow
 	// An unlimited download accepted before removal can finish without
 	// recreating the history that the owner just deleted.
 	if !f.removed {
-		id, err := s.store.Begin(f.share.File, t.attempt(userAgent))
+		var id string
+		var err error
+		if group != nil {
+			id, err = s.store.BeginGroupDownload(group.key, group.member(f), t.attempt(userAgent))
+			if errors.Is(err, history.ErrGroupMemberChanged) {
+				return downloadClosed
+			}
+		} else {
+			id, err = s.store.Begin(f.share.File, t.attempt(userAgent))
+		}
 		if err != nil {
 			log.Printf("保存下载次数失败（%v）", err)
 			return downloadUnavailable

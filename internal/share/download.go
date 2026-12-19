@@ -35,6 +35,12 @@ type Share struct {
 	Source       SourceStatus
 }
 
+// Published reports whether the last source check allows a download. A
+// waiting drive keeps the file's switch on but hides it from the group page.
+func (f Share) Published() bool {
+	return f.ID != "" && !f.Revoked && (f.Source.Kind == SourceOK || f.Source.Kind == SourceUnchecked)
+}
+
 type sharedFile struct {
 	share       Share
 	file        *os.File // Held only by checks and accepted requests.
@@ -155,7 +161,10 @@ func (s *Server) downloadOpen(f *sharedFile, now time.Time) bool {
 func (s *Server) acquireDownload(id string) *sharedFile {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	f := s.byKey[id]
+	return s.acquireDownloadLocked(s.byKey[id])
+}
+
+func (s *Server) acquireDownloadLocked(f *sharedFile) *sharedFile {
 	if s.closed || !s.downloadOpen(f, time.Now()) {
 		return nil
 	}

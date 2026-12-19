@@ -10,6 +10,7 @@ import (
 
 const (
 	downloadPrefix = "/s/"
+	groupPrefix    = "/g/"
 	receivePrefix  = "/r/"
 )
 
@@ -18,6 +19,8 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	path := r.URL.EscapedPath()
 	if id, ok := strings.CutPrefix(path, downloadPrefix); ok {
 		s.serveDownload(w, r, id)
+	} else if key, ok := strings.CutPrefix(path, groupPrefix); ok {
+		s.serveGroup(w, r, key)
 	} else if strings.HasPrefix(path, receivePrefix) {
 		s.serveReceive(w, r, path)
 	} else {
