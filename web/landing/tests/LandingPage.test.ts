@@ -1,14 +1,41 @@
-import { h } from 'vue'
+import { createSSRApp, type Component } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 import { expect, it } from 'vitest'
 import DesktopDownload from '@/components/DesktopDownload.vue'
 import UsageGuide from '@/components/UsageGuide.vue'
+import { localeKey, type Locale } from '@/i18n/locale'
 import { publishedTag, releases, repository } from '@/lib/releases'
 import LandingPage from '@/pages/LandingPage.vue'
 
+async function renderPage(component: Component, locale?: Locale) {
+  const app = createSSRApp(component)
+  if (locale) app.provide(localeKey, locale)
+  const html = await renderToString(app)
+  return new DOMParser().parseFromString(html, 'text/html')
+}
+
+it('renders in English by default and links to all three static language pages', async () => {
+  const page = await renderPage(LandingPage)
+  expect(page.querySelector('h1')?.textContent).toBe('Share a link. Send a file.')
+  expect(page.querySelector('.language-menu [aria-current]')?.getAttribute('lang')).toBe('en')
+  expect(
+    Array.from(page.querySelectorAll('.language-menu a'), (link) => link.getAttribute('href')),
+  ).toEqual(['./en/', './zh/', './ja/'])
+  expect(page.querySelector('main')?.textContent).not.toMatch(/\p{Script=Han}/u)
+})
+
+it('localizes the Japanese page and preserves all six static download links', async () => {
+  const page = await renderPage(LandingPage, 'ja')
+  expect(page.querySelector('h1')?.firstChild?.textContent).toBe('箱に入り')
+  expect(page.querySelector('h1 br + em')?.textContent).toBe('リンクで送る')
+  expect(page.querySelector('.language-menu [aria-current]')?.getAttribute('lang')).toBe('ja')
+  expect(page.querySelectorAll('#usage ol li')).toHaveLength(6)
+  expect(page.querySelectorAll('#download li a')).toHaveLength(6)
+  expect(page.querySelector('.hk-stage')?.getAttribute('aria-label')).toMatch(/[ぁ-ん]/)
+})
+
 it('renders the headline and links to the repository after downloads', async () => {
-  const html = await renderToString(h(LandingPage))
-  const page = new DOMParser().parseFromString(html, 'text/html')
+  const page = await renderPage(LandingPage, 'zh-CN')
   expect(page.querySelector('h1')?.textContent).toBe('装箱发送，点击可达')
   expect(Array.from(page.querySelectorAll('nav a'), (link) => link.getAttribute('href'))).toEqual([
     '#usage',
@@ -20,8 +47,7 @@ it('renders the headline and links to the repository after downloads', async () 
 })
 
 it('shows the same example file on both devices and describes receiving files', async () => {
-  const html = await renderToString(h(LandingPage))
-  const page = new DOMParser().parseFromString(html, 'text/html')
+  const page = await renderPage(LandingPage, 'zh-CN')
   const file = '重建维什戴尔.ptrs'
   const names = page.querySelectorAll('[data-scene="share"] strong')
   expect(Array.from(names, (name) => name.textContent)).toEqual([file, file])
@@ -32,8 +58,7 @@ it('shows the same example file on both devices and describes receiving files', 
 })
 
 it('includes both sets of instructions in the static HTML without a hidden panel', async () => {
-  const html = await renderToString(h(UsageGuide))
-  const page = new DOMParser().parseFromString(html, 'text/html')
+  const page = await renderPage(UsageGuide, 'zh-CN')
   const panels = page.querySelectorAll<HTMLElement>('[role="tabpanel"]')
   expect(Array.from(panels, (panel) => panel.querySelector('h3')?.textContent)).toEqual([
     '发文件',
@@ -46,8 +71,7 @@ it('includes both sets of instructions in the static HTML without a hidden panel
 })
 
 it('shows chip selection hints under the macOS and Windows headings only', async () => {
-  const html = await renderToString(h(DesktopDownload))
-  const page = new DOMParser().parseFromString(html, 'text/html')
+  const page = await renderPage(DesktopDownload, 'zh-CN')
   const hints = Array.from(page.querySelectorAll('#download h3'), (heading) => [
     heading.textContent?.trim(),
     heading.nextElementSibling?.textContent?.trim(),
@@ -60,8 +84,7 @@ it('shows chip selection hints under the macOS and Windows headings only', async
 })
 
 it('links each desktop choice to its published archive from the download anchor', async () => {
-  const html = await renderToString(h(DesktopDownload))
-  const page = new DOMParser().parseFromString(html, 'text/html')
+  const page = await renderPage(DesktopDownload, 'zh-CN')
   const links = page.querySelectorAll<HTMLAnchorElement>('#download li a')
   const prefix = `${releases}/download/${publishedTag}/hakolink-${publishedTag}-desktop-`
   expect(Object.fromEntries(Array.from(links, (link) => [link.ariaLabel, link.href]))).toEqual({

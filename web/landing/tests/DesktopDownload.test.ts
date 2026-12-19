@@ -3,6 +3,7 @@ import { renderToString } from 'vue/server-renderer'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import DesktopDownload from '@/components/DesktopDownload.vue'
+import { localeKey, siteRootKey } from '@/i18n/locale'
 import { downloadManifest, publishedTag } from '@/lib/releases'
 
 enableAutoUnmount(afterEach)
@@ -42,14 +43,14 @@ it('atomically replaces the static version and all package links from release.js
   vi.stubGlobal('fetch', fetchMock)
 
   const wrapper = mount(DesktopDownload)
-  expect(wrapper.get('.release-info span').text()).toBe(`${publishedTag} 预览版`)
+  expect(wrapper.get('.release-info span').text()).toBe(`${publishedTag} preview`)
   const staticLinks = packageLinks(wrapper)
 
   resolveFetch({ ok: true, json: async () => runtimeManifest })
   await flushPromises()
 
   expect(fetchMock).toHaveBeenCalledWith('./release.json', { cache: 'no-cache' })
-  expect(wrapper.get('.release-info span').text()).toBe(`${runtimeVersion} 预览版`)
+  expect(wrapper.get('.release-info span').text()).toBe(`${runtimeVersion} preview`)
   expect(packageLinks(wrapper)).not.toEqual(staticLinks)
   expect(packageLinks(wrapper)).toEqual(Object.values(runtimeManifest.downloads))
 })
@@ -69,7 +70,7 @@ it.each([
   const staticLinks = packageLinks(wrapper)
   await flushPromises()
 
-  expect(wrapper.get('.release-info span').text()).toBe(`${publishedTag} 预览版`)
+  expect(wrapper.get('.release-info span').text()).toBe(`${publishedTag} preview`)
   expect(packageLinks(wrapper)).toEqual(staticLinks)
   expect(console.warn).toHaveBeenCalled()
 })
@@ -83,6 +84,22 @@ it('renders the verified build version and links without fetching metadata durin
 
   expect(fetchMock).not.toHaveBeenCalled()
   expect(html).toContain('v2.0.0')
-  expect(html).not.toContain('预览版')
+  expect(html).not.toContain('preview')
   for (const url of Object.values(downloadManifest('v2.0.0'))) expect(html).toContain(url)
+})
+
+it.each([
+  ['zh-CN', '预览版', '下载 macOS Intel 芯片 版'],
+  ['ja', 'プレビュー版', 'macOS Intel版をダウンロード'],
+])('uses the site manifest and localized labels on the %s page', async (locale, preview, label) => {
+  const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => runtimeManifest })
+  vi.stubGlobal('fetch', fetchMock)
+  const wrapper = mount(DesktopDownload, {
+    global: { provide: { [localeKey]: locale, [siteRootKey]: '../' } },
+  })
+  await flushPromises()
+  expect(fetchMock).toHaveBeenCalledWith('../release.json', { cache: 'no-cache' })
+  expect(wrapper.get('.release-info span').text()).toBe(`${runtimeVersion} ${preview}`)
+  expect(wrapper.get('a[href$="darwin-amd64.zip"]').attributes('aria-label')).toBe(label)
+  expect(packageLinks(wrapper)).toEqual(Object.values(runtimeManifest.downloads))
 })

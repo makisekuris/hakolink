@@ -2,7 +2,10 @@
 import { Moon, Sun } from '@lucide/vue'
 import { onMounted, onUnmounted, ref } from 'vue'
 import { Button } from '@/components/ui/button'
+import { home } from '@/i18n/home'
+import { useLocale } from '@/i18n/locale'
 
+const text = home[useLocale()]
 const storageKey = 'hakolink-appearance'
 const ready = ref(false)
 
@@ -50,10 +53,10 @@ onUnmounted(() => window.removeEventListener('storage', syncTabs))
     @click="toggleAppearance"
   >
     <span class="in-light">
-      <Moon aria-hidden="true" /><span class="sr-only">切换到深色外观</span>
+      <Moon aria-hidden="true" /><span class="sr-only">{{ text.dark }}</span>
     </span>
     <span class="in-dark">
-      <Sun aria-hidden="true" /><span class="sr-only">切换到浅色外观</span>
+      <Sun aria-hidden="true" /><span class="sr-only">{{ text.light }}</span>
     </span>
   </Button>
 </template>

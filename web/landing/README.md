@@ -2,6 +2,14 @@
 
 The public homepage shows how to share and receive files. Append `#download` to the homepage URL to open the desktop downloads. The Vue app renders to static HTML at build time. The Go service serves the LAN download and upload pages separately.
 
+## Languages
+
+The root page renders in English. With JavaScript enabled, it checks the language selected in the header first, then matches the browser’s ordered language preferences. English is the fallback. Chinese language tags map to Simplified Chinese. A redirect keeps the query string and fragment, including `#download`.
+
+Use `/en/`, `/zh/` or `/ja/` for a fixed language. These pages work without JavaScript and take precedence over saved preferences. The language menu saves a choice locally when the browser permits storage. Opening a shared link does not change that preference.
+
+The [locale definitions](src/i18n/locale.ts) drive the static routes and language links. The [page copy](src/i18n/) includes the demo, guide and download instructions. All languages use the same desktop screenshots and release manifest.
+
 ## Run locally
 
 Use Node.js 24 and the pnpm version specified in [package.json](package.json). From the repository root, run
@@ -16,7 +24,7 @@ pnpm dev
 
 The browser can mark a matching operating system or recommend a specific 64-bit build when it reports the architecture and bitness. Detection runs locally after the page loads. All six links stay available, including when JavaScript is disabled.
 
-The browser reads `./release.json` and updates the version, preview label and six download links together. If the request or [manifest validation](src/lib/releases.ts) fails, the links from the last full build remain usable. Those links can point to an older release. The **所有版本** link always opens [GitHub Releases](https://github.com/makisekuris/hakolink/releases).
+The browser reads `release.json` from the site root and updates the version, preview label and six download links together. If the request or [manifest validation](src/lib/releases.ts) fails, the links from the last full build remain usable. Those links can point to an older release. The **All releases** link always opens [GitHub Releases](https://github.com/makisekuris/hakolink/releases).
 
 ## Deploy to GitHub Pages
 

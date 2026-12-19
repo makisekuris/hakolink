@@ -4,6 +4,8 @@ import { onMounted, shallowRef } from 'vue'
 import appLight from '../../../../assets/App/Desktop/HakoLink-App-Light-Desktop-256.png'
 import appDark from '../../../../assets/App/Desktop/HakoLink-App-Dark-Desktop-256.png'
 import { detectDesktop, type DesktopMatch } from '@/lib/detectDesktop'
+import { useLocale, useSiteRoot } from '@/i18n/locale'
+import { downloadCopy } from '@/i18n/download'
 import {
   appleSilicon,
   downloadManifest,
@@ -16,6 +18,9 @@ import {
   type ReleaseManifest,
 } from '@/lib/releases'
 
+const locale = useLocale()
+const root = useSiteRoot()
+const copy = downloadCopy[locale]
 const desktop = shallowRef<DesktopMatch>()
 const staticVersion = import.meta.env.VITE_RELEASE_TAG || publishedTag
 
@@ -29,7 +34,7 @@ const release = shallowRef<DisplayRelease>({
 
 async function refreshRelease() {
   try {
-    const response = await fetch('./release.json', { cache: 'no-cache' })
+    const response = await fetch(`${root}release.json`, { cache: 'no-cache' })
     if (!response.ok) throw new Error(`release.json returned HTTP ${response.status}`)
     const manifest: unknown = await response.json()
     release.value = parseRelease(manifest)
@@ -53,6 +58,10 @@ function isRecommended(platform: PlatformId, arch: Architecture) {
 function releaseDownload(platform: PlatformId, arch: Architecture) {
   return release.value.downloads[`${platform}-${arch}`]
 }
+
+function chipName(chip: string) {
+  return chip === 'Intel' ? copy.intel : chip
+}
 </script>
 
 <template>
@@ -61,10 +70,12 @@ function releaseDownload(platform: PlatformId, arch: Architecture) {
       <div class="download-intro">
         <img :src="appLight" class="in-light" width="76" height="76" alt="" loading="lazy" />
         <img :src="appDark" class="in-dark" width="76" height="76" alt="" loading="lazy" />
-        <h2 id="download-title" class="section-title">下载 HakoLink</h2>
+        <h2 id="download-title" class="section-title">{{ copy.title }}</h2>
         <div class="release-info">
-          <span>{{ release.version }}{{ release.prerelease ? ' 预览版' : '' }}</span>
-          <a :href="releases" class="text-link"> 所有版本 <ArrowUpRight aria-hidden="true" /> </a>
+          <span>{{ release.version }}{{ release.prerelease ? ' ' + copy.prerelease : '' }}</span>
+          <a :href="releases" class="text-link">
+            {{ copy.allReleases }} <ArrowUpRight aria-hidden="true" />
+          </a>
         </div>
       </div>
 
@@ -73,29 +84,31 @@ function releaseDownload(platform: PlatformId, arch: Architecture) {
           <div class="platform-label">
             <h3>
               {{ platform.name }}
-              <span v-if="desktop?.platform === platform.id && !desktop.arch">当前系统</span>
+              <span v-if="desktop?.platform === platform.id && !desktop.arch">{{
+                copy.currentSystem
+              }}</span>
             </h3>
             <p v-if="platform.id === 'darwin'">
-              M 系列选 <strong>{{ appleSilicon }}</strong
-              >，<span>2020 年前的机型选 Intel</span>
+              {{ copy.hints.darwin.prefix }}<strong>{{ appleSilicon }}</strong
+              >{{ copy.hints.darwin.suffix }}
             </p>
             <p v-else-if="platform.id === 'windows'">
-              大多数电脑选 x64，<span>骁龙机型选 ARM64</span>
+              {{ copy.hints.windows }}
             </p>
           </div>
           <a
             v-for="[chip, arch] in platform.builds"
             :key="arch"
             :href="releaseDownload(platform.id, arch)"
-            :aria-label="`下载 ${platform.name} ${chip} 版`"
+            :aria-label="copy.download(platform.name, chipName(chip))"
             :aria-describedby="isRecommended(platform.id, arch) ? 'recommended-build' : undefined"
           >
-            <span :class="{ 'font-bold': chip === appleSilicon }">{{ chip }}</span>
+            <span :class="{ 'font-bold': chip === appleSilicon }">{{ chipName(chip) }}</span>
             <span
               v-if="isRecommended(platform.id, arch)"
               id="recommended-build"
               class="recommendation"
-              >推荐</span
+              >{{ copy.recommended }}</span
             >
             <Download v-else aria-hidden="true" />
           </a>
@@ -178,8 +191,8 @@ function releaseDownload(platform: PlatformId, arch: Architecture) {
   line-height: 1.6;
 }
 
-.platform-label p span {
-  display: inline-block;
+.platform-label p strong {
+  white-space: nowrap;
 }
 
 .package-picker a {
@@ -223,6 +236,12 @@ function releaseDownload(platform: PlatformId, arch: Architecture) {
   background: var(--box);
   border-color: var(--box);
   color: white;
+}
+
+.package-picker a:has(.recommendation):is(:lang(en), :lang(ja)) {
+  flex-direction: column;
+  justify-content: center;
+  line-height: 1.3;
 }
 
 .package-picker a:has(.recommendation):hover {

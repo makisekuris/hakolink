@@ -27,6 +27,11 @@ export default defineConfig({
   ssgOptions: {
     formatting: 'minify',
     dirStyle: 'nested',
+    // Vite emits ./assets for entry files and /assets for server-rendered images.
+    onPageRendered(route, html) {
+      const root = route === '/' ? './' : '../'
+      return html.replace(/(src|href)="\.?\/assets\//g, `$1="${root}assets/`)
+    },
   },
   build: {
     emptyOutDir: true,

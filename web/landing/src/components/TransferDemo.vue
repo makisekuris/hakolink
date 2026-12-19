@@ -1,22 +1,26 @@
 <script setup lang="ts">
 import { Globe, Monitor, Umbrella, Wine } from '@lucide/vue'
 import type { LandingMode } from '@/composables/useLandingMotion'
+import { demos } from '@/i18n/demo'
+import { useLocale } from '@/i18n/locale'
 
 const props = defineProps<{
   mode: LandingMode
   playing: boolean
 }>()
 
+const locale = useLocale()
+const copy = demos[locale]
 const transferFile = {
-  name: '重建维什戴尔',
+  name: copy.fileName,
   extension: '.ptrs',
   size: '114.514GB',
 } as const
 const fileBadge = transferFile.extension.slice(1).toUpperCase()
 
 const stageLabels = {
-  share: `共享文件。电脑共享${transferFile.name}${transferFile.extension}，大小为 ${transferFile.size}。对方在浏览器里打开链接，下载这份文件。`,
-  receive: '接收文件。电脑开启十分钟的接收链接，对方在浏览器里选择文件，上传到这台电脑。',
+  share: copy.shareStage(transferFile.name, transferFile.extension, transferFile.size),
+  receive: copy.receiveStage,
 } as const
 </script>
 
@@ -25,7 +29,7 @@ const stageLabels = {
     class="hk-demo"
     :data-mode="props.mode"
     :data-playing="props.playing ? '' : undefined"
-    aria-label="局域网文件传输方向"
+    :aria-label="copy.directionLabel"
   >
     <div class="hk-stage" role="img" :aria-label="stageLabels[props.mode]">
       <div class="hk-tape" aria-hidden="true"></div>
@@ -47,7 +51,7 @@ const stageLabels = {
         <div class="hk-end hk-browser">
           <div class="hk-caption">
             <Globe aria-hidden="true" />
-            <span>对方</span>
+            <span>{{ copy.otherParty }}</span>
           </div>
           <div class="hk-browser-body hk-swap">
             <div data-scene="share">
@@ -57,14 +61,18 @@ const stageLabels = {
               >
               <div class="hk-browser-line">
                 <span class="hk-measure">{{ transferFile.size }}</span>
-                <span class="hk-browser-action bg-primary text-primary-foreground">下载文件</span>
+                <span class="hk-browser-action bg-primary text-primary-foreground">{{
+                  copy.downloadAction
+                }}</span>
               </div>
             </div>
             <div data-scene="receive">
-              <strong>上传文件</strong>
+              <strong>{{ copy.uploadAction }}</strong>
               <div class="hk-browser-line">
-                <span class="hk-measure">每次 1 个文件</span>
-                <span class="hk-browser-action bg-primary text-primary-foreground">选择文件</span>
+                <span class="hk-measure">{{ copy.oneFile }}</span>
+                <span class="hk-browser-action bg-primary text-primary-foreground">{{
+                  copy.chooseFile
+                }}</span>
               </div>
             </div>
           </div>
@@ -75,10 +83,10 @@ const stageLabels = {
         <div class="hk-end hk-computer">
           <div class="hk-caption">
             <Monitor aria-hidden="true" />
-            <span>本地</span>
+            <span>{{ copy.localDevice }}</span>
             <span class="hk-status hk-swap">
-              <span data-scene="share">共享中</span>
-              <span data-scene="receive">接收中</span>
+              <span data-scene="share">{{ copy.shareStatus }}</span>
+              <span data-scene="receive">{{ copy.receiveStatus }}</span>
             </span>
           </div>
           <div class="hk-swap">
@@ -95,8 +103,8 @@ const stageLabels = {
             <div class="hk-file-row" data-scene="receive">
               <span class="hk-sheet hk-sheet--in">↓</span>
               <div>
-                <strong>接收会话 1</strong>
-                <span class="hk-measure">有效期 10 分钟</span>
+                <strong>{{ copy.receiveSession }}</strong>
+                <span class="hk-measure">{{ copy.lifetime }}</span>
               </div>
             </div>
           </div>

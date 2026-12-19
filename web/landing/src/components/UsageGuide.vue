@@ -7,38 +7,14 @@ import shareDark from '@/assets/share-dark.png'
 import receiveLight from '@/assets/receive-light.png'
 import receiveDark from '@/assets/receive-dark.png'
 import type { LandingMode } from '@/composables/useLandingMotion'
+import { guides as guideCopies } from '@/i18n/guide'
+import { useLocale } from '@/i18n/locale'
 
+const locale = useLocale()
+const copy = guideCopies[locale]
 const guides = {
-  share: {
-    label: '发文件',
-    icon: ArrowUpFromLine,
-    light: shareLight,
-    dark: shareDark,
-    description: '共享文件列表中，每个文件都有独立的分享按钮和开关。',
-    steps: [
-      ['选好文件', '点「添加共享」，或把文件拖进「共享文件」。'],
-      ['确认共享', '可以限制有效期和下载次数。选好后点「确认共享」。'],
-      ['把链接发给对方', '点文件旁的分享图标，复制局域网链接。对方用浏览器打开，下载就会开始。'],
-    ],
-  },
-  receive: {
-    label: '收文件',
-    icon: ArrowDownToLine,
-    light: receiveLight,
-    dark: receiveDark,
-    description: '接收会话 1 正在接收「春日影.mov」，已完成 64%。',
-    steps: [
-      [
-        '创建接收链接',
-        '在「接收文件」里点「添加接收链接」。设好有效期和文件大小上限，点「确认开启」。',
-      ],
-      [
-        '请对方选文件',
-        '点分享图标，复制局域网链接发给对方。对方打开链接，点「选择文件」就能上传。',
-      ],
-      ['查看收到的文件', '在电脑上查看上传进度。传完后，点文件路径就能打开所在文件夹。'],
-    ],
-  },
+  share: { ...copy.share, icon: ArrowUpFromLine, light: shareLight, dark: shareDark },
+  receive: { ...copy.receive, icon: ArrowDownToLine, light: receiveLight, dark: receiveDark },
 } as const
 
 const mode = ref<LandingMode>('share')
@@ -53,8 +29,8 @@ const preview = useTemplateRef<HTMLDialogElement>('preview')
     tabindex="-1"
   >
     <TabsRoot v-model="mode" class="guide-copy">
-      <h2 id="usage-title" class="section-title">使用方式</h2>
-      <TabsList class="directions" aria-label="选择收发方向">
+      <h2 id="usage-title" class="section-title">{{ copy.sectionTitle }}</h2>
+      <TabsList class="directions" :aria-label="copy.directionsLabel">
         <TabsTrigger v-for="(guide, key) in guides" :key="key" :value="key">
           <component :is="guide.icon" aria-hidden="true" />{{ guide.label }}
         </TabsTrigger>
@@ -80,7 +56,7 @@ const preview = useTemplateRef<HTMLDialogElement>('preview')
     <button
       class="product-view"
       type="button"
-      :aria-label="`放大查看${guides[mode].label}界面`"
+      :aria-label="copy.preview.enlarge(guides[mode].label)"
       aria-haspopup="dialog"
       @click="preview?.showModal()"
     >
@@ -102,8 +78,8 @@ const preview = useTemplateRef<HTMLDialogElement>('preview')
       />
       <Maximize2 aria-hidden="true" />
     </button>
-    <dialog ref="preview" aria-label="HakoLink 桌面版界面" @click.self="preview?.close()">
-      <button type="button" aria-label="关闭预览" @click="preview?.close()">
+    <dialog ref="preview" :aria-label="copy.preview.dialog" @click.self="preview?.close()">
+      <button type="button" :aria-label="copy.preview.close" @click="preview?.close()">
         <X aria-hidden="true" />
       </button>
       <img
