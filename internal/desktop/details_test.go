@@ -84,6 +84,14 @@ func TestArchivedFileDrawer(t *testing.T) {
 		slices.Contains(texts[drawerList:], "1.0 KiB / 3.0 KiB") {
 		t.Fatalf("individual requests are still in the drawer: %v", texts)
 	}
+	title, ok := view.AccessByRole(ui.RoleButton, "复制文件名 "+meta.Name)
+	if !ok || !title.Focusable {
+		t.Fatalf("missing title action: %+v", title)
+	}
+	view.ClickAt(title.Bounds.X+title.Bounds.W/2, title.Bounds.Y+title.Bounds.H/2)
+	if got := view.Clipboard(); got != meta.Name || !view.HasText("文件名已复制") {
+		t.Fatalf("copy drawer title: clipboard %q, texts %v", got, view.Texts())
+	}
 	click("详细信息")
 	if !view.HasText(meta.Path) || !view.HasText("系统未提供创建时间") || !view.HasText(transferfmt.LocalDateTime(meta.ModifiedAt)) || !view.HasText(transferfmt.LocalDateTime(meta.SharedAt)) {
 		t.Fatalf("missing file metadata: %v", view.Texts())

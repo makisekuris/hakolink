@@ -24,12 +24,13 @@ type Panel struct {
 // to check whether their service session is still current.
 type View struct {
 	*Panel
-	Server    func() *share.Server
-	History   *history.Store
-	Window    *mygo.Window
-	Report    func(title, detail string)
-	CopyText  func(*ui.Context, string, string)
-	ShowLinks func(share.Share)
+	Server     func() *share.Server
+	History    *history.Store
+	Window     *mygo.Window
+	Report     func(title, detail string)
+	CopyText   func(*ui.Context, string, string)
+	OpenFolder func(string) error
+	ShowLinks  func(share.Share)
 }
 
 func (p *Panel) busy() bool {

@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	"hakolink/internal/desktop/components"
 	"hakolink/internal/share"
 	"hakolink/internal/transferfmt"
 )
@@ -14,7 +15,6 @@ import (
 var (
 	chevronRight = ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>`))
 	chevronDown  = ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>`))
-	folderOpen   = ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h5l2 2h8A1.5 1.5 0 0 1 21 9.5v1.2M3 7.5v10A1.5 1.5 0 0 0 4.5 19h14a1.5 1.5 0 0 0 1.43-1.05L22 11H6a1.5 1.5 0 0 0-1.43 1.05L3 17.5"/></svg>`))
 )
 
 func (v View) fileRow(c *ui.Context, file share.ReceivedFile, accepting bool) {
@@ -111,8 +111,7 @@ func filePathLink(c *ui.Context, path string) {
 			if button.Hovered() {
 				text.TextColor(c.Theme().Accent)
 			}
-			ui.Icon(c, folderOpen).Size(14, 14).Shrink(0).
-				TextColor(c.Theme().TextMuted).AccessHidden(true)
+			components.FolderOpenIcon(c)
 		})
 	})
 	button.OnClick(func() { mygo.Shell.ShowItemInFolder(path) })

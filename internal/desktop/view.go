@@ -57,7 +57,7 @@ func (a *application) currentServer() *share.Server { return a.server }
 func (a *application) sharingView() sharing.View {
 	return sharing.View{
 		Panel: &a.sharing, Server: a.currentServer, History: a.history, Window: a.window,
-		Report: a.report, CopyText: a.copyText,
+		Report: a.report, CopyText: a.copyText, OpenFolder: mygo.Shell.OpenPath,
 		ShowLinks: func(file share.Share) {
 			a.links = linkDialog{open: true, path: file.LinkPath, title: file.Name}
 		},

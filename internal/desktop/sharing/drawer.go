@@ -2,6 +2,7 @@ package sharing
 
 import (
 	"fmt"
+	"path/filepath"
 	"slices"
 
 	"github.com/egoist/mygo/ui"
@@ -48,12 +49,7 @@ func (v View) fileDrawer(c *ui.Context, files []share.Share) {
 			c.AnimationFrame()
 		}
 		body.Children(func() {
-			ui.Row(c).MarginStart(c.Theme().Space(drawerTextSpacing)).Gap(12).Children(func() {
-				ui.Text(c, file.Name).Grow(1).SingleLine().Tooltip(file.Name).
-					Role(ui.RoleHeading).FontSize(20).FontWeight(650)
-				components.Button(c, "关闭", components.Outline, false).Label("关闭文件详情").AutoFocus().
-					OnClick(func() { p.drawer.open = false })
-			})
+			v.drawerHeader(c, file)
 			ui.Tabs(c, &p.drawer.tab, "连接记录", "详细信息").Label("文件详情标签页")
 			if p.drawer.tab == 0 {
 				var downloads []history.Download
@@ -63,6 +59,40 @@ func (v View) fileDrawer(c *ui.Context, files []share.Share) {
 				p.connections(c, file, downloads)
 			} else {
 				v.fileInformation(c, file)
+			}
+		})
+	})
+}
+
+func (v View) drawerHeader(c *ui.Context, file share.Share) {
+	t := c.Theme()
+	ui.Column(c).MarginStart(t.Space(drawerTextSpacing)).Gap(2).Shrink(0).Children(func() {
+		ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(12).Children(func() {
+			ui.Column(c).Role(ui.RoleHeading).Label(file.Name).MinWidth(0).Shrink(1).Children(func() {
+				title := ui.ButtonBase(c).Label("复制文件名 " + file.Name).Tooltip("复制文件名\n" + file.Name).
+					Justify(ui.Start).Cursor(ui.CursorPointer)
+				title.Children(func() {
+					name := ui.Text(c, file.Name).SingleLine().TruncateMiddle().Shrink(1).MinWidth(0).
+						FontSize(20).FontWeight(650)
+					if title.Hovered() {
+						name.Underline()
+					}
+				}).OnClick(func() { v.CopyText(c, "文件名", file.Name) })
+			})
+			components.CloseButton(c, "关闭文件详情").AutoFocus().OnClick(func() { v.drawer.open = false })
+		})
+		dir := filepath.Dir(file.Path)
+		folder := ui.ButtonBase(c).AlignSelf(ui.Start).Gap(5).Label("打开文件路径").Description(dir).
+			Tooltip(dir).Cursor(ui.CursorPointer)
+		folder.Children(func() {
+			text := ui.Text(c, "打开文件路径").FontSize(13).TextColor(t.TextMuted).Underline()
+			if folder.Hovered() {
+				text.TextColor(t.Accent)
+			}
+			components.FolderOpenIcon(c)
+		}).OnClick(func() {
+			if err := v.OpenFolder(dir); err != nil {
+				v.Report("无法打开文件夹", err.Error())
 			}
 		})
 	})

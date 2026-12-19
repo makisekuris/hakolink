@@ -15,6 +15,20 @@ var trashIcon = ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" fill="none" str
 	<path d="M3 6h18M9 6V3h6v3M5 6l1 14h12l1-14M10 10v6m4-6v6"/>
 </svg>`))
 
+var closeIcon = ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+	stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+	<path d="M6 6l12 12M18 6 6 18"/>
+</svg>`))
+
+var folderOpen = ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+	stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+	<path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h5l2 2h8A1.5 1.5 0 0 1 21 9.5v1.2M3 7.5v10A1.5 1.5 0 0 0 4.5 19h14a1.5 1.5 0 0 0 1.43-1.05L22 11H6a1.5 1.5 0 0 0-1.43 1.05L3 17.5"/>
+</svg>`))
+
+func FolderOpenIcon(c *ui.Context) {
+	ui.Icon(c, folderOpen).Size(14, 14).Shrink(0).TextColor(c.Theme().TextMuted).AccessHidden(true)
+}
+
 func LinkSwitch(c *ui.Context, value *bool, active, disabled bool, label, hint string) ui.Element {
 	t := c.Theme()
 	track := t.Border.Mix(t.Text, .45)
@@ -47,4 +61,8 @@ func ShareButton(c *ui.Context, name string, available bool, onClick func()) {
 
 func RemoveButton(c *ui.Context, name string, disabled bool) ui.Element {
 	return transferIconButton(c, trashIcon, "从列表删除 "+name, "从列表删除", Destructive, disabled)
+}
+
+func CloseButton(c *ui.Context, label string) ui.Element {
+	return transferIconButton(c, closeIcon, label, "关闭", Outline, false)
 }
