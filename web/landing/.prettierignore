@@ -1,0 +1,6 @@
+AGENTS.md
+dist/
+node_modules/
+.vite/
+.vite-ssg/
+.vite-ssg-temp/

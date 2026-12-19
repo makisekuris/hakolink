@@ -1,0 +1,222 @@
+<script setup lang="ts">
+import { ArrowUpRight, Download } from '@lucide/vue'
+import { onMounted, shallowRef } from 'vue'
+import appLight from '../../../../assets/App/Desktop/HakoLink-App-Light-Desktop-256.png'
+import appDark from '../../../../assets/App/Desktop/HakoLink-App-Dark-Desktop-256.png'
+import { detectDesktop, type DesktopMatch } from '@/lib/detectDesktop'
+import {
+  downloadUrl,
+  platforms,
+  publishedTag,
+  releases,
+  type Architecture,
+  type PlatformId,
+} from '@/lib/releases'
+
+const desktop = shallowRef<DesktopMatch>()
+
+onMounted(async () => {
+  desktop.value = await detectDesktop(navigator)
+})
+
+function isRecommended(platform: PlatformId, arch: Architecture) {
+  return desktop.value?.platform === platform && desktop.value.arch === arch
+}
+</script>
+
+<template>
+  <section id="download" class="downloads" aria-labelledby="download-title" tabindex="-1">
+    <div class="site-width download-layout">
+      <div class="download-intro">
+        <img :src="appLight" class="in-light" width="76" height="76" alt="" loading="lazy" />
+        <img :src="appDark" class="in-dark" width="76" height="76" alt="" loading="lazy" />
+        <h2 id="download-title" class="section-title">下载 HakoLink</h2>
+        <div class="release-info">
+          <span>{{ publishedTag }}{{ publishedTag.includes('-') ? ' 预览版' : '' }}</span>
+          <a :href="releases" class="text-link"> 所有版本 <ArrowUpRight aria-hidden="true" /> </a>
+        </div>
+      </div>
+
+      <ul class="package-picker">
+        <li v-for="platform in platforms" :key="platform.id">
+          <div class="platform-label">
+            <h3>
+              {{ platform.name }}
+              <span v-if="desktop?.platform === platform.id && !desktop.arch">当前系统</span>
+            </h3>
+            <p v-if="platform.id === 'darwin'">
+              M 系列选 Apple 芯片，<span>2020 年前的机型选 Intel</span>
+            </p>
+            <p v-else-if="platform.id === 'windows'">
+              大多数电脑选 x64，<span>骁龙机型选 ARM64</span>
+            </p>
+          </div>
+          <a
+            v-for="[chip, arch] in platform.builds"
+            :key="arch"
+            :href="downloadUrl(platform.id, arch)"
+            :aria-label="`下载 ${platform.name} ${chip} 版`"
+            :aria-describedby="isRecommended(platform.id, arch) ? 'recommended-build' : undefined"
+          >
+            {{ chip }}
+            <span
+              v-if="isRecommended(platform.id, arch)"
+              id="recommended-build"
+              class="recommendation"
+              >推荐</span
+            >
+            <Download v-else aria-hidden="true" />
+          </a>
+        </li>
+      </ul>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.downloads {
+  background: var(--tint);
+}
+
+.download-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  align-items: center;
+  gap: clamp(2rem, 5vw, 5rem);
+  padding-block: var(--section-space);
+}
+
+.download-intro img {
+  margin-inline-start: -0.3rem;
+  margin-block-end: 0.875rem;
+}
+
+.release-info,
+.package-picker a,
+.package-picker h3 {
+  display: flex;
+  align-items: center;
+}
+
+.release-info {
+  gap: 1.35rem;
+  margin-block-start: 0.75rem;
+  font-size: 0.925rem;
+  color: var(--muted);
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+
+.release-info a {
+  color: var(--copper-on-tint);
+}
+
+.release-info a:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+}
+
+.package-picker {
+  container-type: inline-size;
+}
+
+.package-picker li {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(10rem, 1fr) repeat(2, minmax(8.5rem, 10rem));
+  gap: 0.75rem;
+  padding-block: 0.95rem;
+}
+
+.package-picker li + li {
+  border-block-start: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
+}
+
+.package-picker h3 {
+  gap: 0.65rem;
+  font-size: 1.2rem;
+  letter-spacing: -0.02em;
+  font-weight: 600;
+}
+
+.platform-label p {
+  margin-block-start: 0.2rem;
+  color: var(--muted);
+  font-size: 0.825rem;
+  line-height: 1.6;
+}
+
+.platform-label p span {
+  display: inline-block;
+}
+
+.package-picker a {
+  justify-content: space-between;
+  min-block-size: 2.8rem;
+  padding-inline: 0.8rem;
+  background: var(--paper);
+  border: 1px solid color-mix(in srgb, var(--ink) 13%, transparent);
+  border-radius: 0.55rem;
+  font-size: 0.95rem;
+  font-weight: 540;
+  transition:
+    border-color 160ms,
+    color 160ms;
+}
+
+.package-picker a:hover {
+  border-color: var(--copper);
+  color: var(--copper);
+}
+
+.package-picker svg {
+  width: 1.05rem;
+  height: 1.05rem;
+  flex: none;
+  color: var(--copper);
+}
+
+.package-picker h3 span,
+.recommendation {
+  font-size: 0.785rem;
+  letter-spacing: 0;
+  font-weight: 560;
+}
+
+.package-picker h3 span {
+  color: var(--copper-on-tint);
+}
+
+.package-picker a:has(.recommendation) {
+  background: var(--box);
+  border-color: var(--box);
+  color: white;
+}
+
+.package-picker a:has(.recommendation):hover {
+  background: color-mix(in oklab, var(--box) 89%, black);
+}
+
+@media (max-width: 49rem) {
+  .download-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+  }
+}
+
+@container (max-width: 29rem) {
+  .package-picker li {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .platform-label {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (forced-colors: active) {
+  .package-picker a {
+    border-color: LinkText;
+  }
+}
+</style>
