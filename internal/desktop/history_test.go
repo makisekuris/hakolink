@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/egoist/mygo"
@@ -11,29 +12,82 @@ import (
 	"hakolink/internal/history"
 )
 
-func TestStartupUsesAdjacentDataDirectory(t *testing.T) {
-	dir := t.TempDir()
-	t.Cleanup(func() { mygo.App.SetPath(mygo.PathUserData, "") })
-	t.Chdir(t.TempDir())
-
-	store, err := openDesktopData(dir, nil, func(error) (string, error) {
-		t.Fatal("unexpected data folder picker")
-		return "", nil
-	})
-	if err != nil {
-		t.Fatal(err)
+func TestMacOSStartupUsesApplicationSupport(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("requires the macOS user configuration directory")
 	}
-	file := history.File{Path: filepath.Join(dir, "example.png"), Name: "example.png"}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	dir := filepath.Join(home, "Library", "Application Support", "HakoLink")
+	testDataDirectoryRestart(t, dir, defaultDataDirectory)
+}
+
+func TestWindowsStartupCreatesAndReusesAdjacentDataDirectory(t *testing.T) {
+	root := t.TempDir()
+	executable := filepath.Join(root, "hakolink-desktop.exe")
+	testDataDirectoryRestart(t, filepath.Join(root, "hakolink_data"), func() (string, error) {
+		return portableDataDirectory(executable)
+	})
+}
+
+func testDataDirectoryRestart(t *testing.T, dir string, resolve func() (string, error)) {
+	t.Helper()
+	t.Cleanup(func() { mygo.App.SetPath(mygo.PathUserData, "") })
+
+	start := func() *history.Store {
+		t.Helper()
+		t.Chdir(t.TempDir())
+		path, issue := resolve()
+		store, err := openDesktopData(path, issue, func(issue error) (string, error) {
+			t.Fatalf("unexpected data folder picker: %v", issue)
+			return "", nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := mygo.App.Path(mygo.PathUserData); err != nil || got != dir {
+			t.Fatalf("preferences directory = %q, %v, want %q", got, err, dir)
+		}
+		return store
+	}
+	store := start()
+	file := history.File{Path: filepath.Join(t.TempDir(), "example.png"), Name: "example.png"}
 	if err := store.RecordShare(file, history.Link{}); err != nil {
 		t.Fatal(err)
 	}
 
-	reopened, err := history.Open(filepath.Join(dir, "history.json"))
-	if err != nil {
+	if _, err := os.Stat(filepath.Join(dir, "history.json")); err != nil {
 		t.Fatal(err)
 	}
+	mygo.App.SetPath(mygo.PathUserData, "")
+	reopened := start()
 	if files := reopened.Files(); len(files) != 1 || files[0].File.Path != file.Path {
 		t.Fatalf("history in the app data directory contains %v, want %q", files, file.Path)
+	}
+}
+
+func TestWindowsStartupPicksFolderWhenCreationFails(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("mode bits do not restrict directory writes in this environment")
+	}
+	root := t.TempDir()
+	if err := os.Chmod(root, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	selected := t.TempDir()
+	t.Cleanup(func() { mygo.App.SetPath(mygo.PathUserData, "") })
+	dir, issue := portableDataDirectory(filepath.Join(root, "hakolink-desktop.exe"))
+	store, err := openDesktopData(dir, issue, func(issue error) (string, error) {
+		if !errors.Is(issue, os.ErrPermission) {
+			t.Fatalf("expected a permission error, got %v", issue)
+		}
+		return selected, nil
+	})
+	if err != nil || store == nil {
+		t.Fatalf("open selected directory: store %v, error %v", store, err)
+	}
+	if got, err := mygo.App.Path(mygo.PathUserData); err != nil || got != selected {
+		t.Fatalf("preferences directory = %q, %v, want %q", got, err, selected)
 	}
 }
 
@@ -55,8 +109,8 @@ func TestStartupPicksWritableFolderForHistoryAndPreferences(t *testing.T) {
 		picks++
 		switch picks {
 		case 1:
-			if issue != nil {
-				t.Fatalf("missing portable directory raised a warning: %v", issue)
+			if !errors.Is(issue, os.ErrNotExist) {
+				t.Fatalf("expected the startup directory error, got %v", issue)
 			}
 			return filepath.Join(base, "no-longer-exists"), nil
 		case 2:

@@ -86,7 +86,7 @@ func TestSettingsContentEdges(t *testing.T) {
 	checkAlignment(t, "settings right edge", right, logo.X+logo.W, save.X+save.W)
 	body := visibleBounds(t, v, ui.RoleScroll, "")
 	v.Scroll(body.X+body.W/2, body.Y+body.H/2, 0, 1000)
-	for _, label := range []string{"选择文件夹…", "停止服务", "保存设置"} {
+	for _, label := range []string{"选择文件夹…", "打开数据目录", "停止服务", "保存设置"} {
 		button := visibleBounds(t, v, ui.RoleButton, label)
 		checkAlignment(t, label+" right edge after scrolling", right, button.X+button.W)
 	}

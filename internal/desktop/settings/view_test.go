@@ -3,15 +3,66 @@ package settings
 import (
 	"errors"
 	"net/netip"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"hakolink/internal/desktop/components"
 	"hakolink/internal/lan"
 	"hakolink/internal/share"
 )
+
+func TestOpenDataDirectoryUsesAppPathAndPreservesDraft(t *testing.T) {
+	dataDir := t.TempDir()
+	receiveDir := t.TempDir()
+	mygo.App.SetPath(mygo.PathUserData, dataDir)
+	t.Cleanup(func() { mygo.App.SetPath(mygo.PathUserData, "") })
+
+	var opened, issueTitle, issueDetail string
+	var openErr error
+	v := View{
+		Panel: &Panel{Port: share.DefaultPort, Directory: receiveDir},
+		OpenFolder: func(path string) error {
+			opened = path
+			return openErr
+		},
+		Report:  func(title, detail string) { issueTitle, issueDetail = title, detail },
+		Version: func(*ui.Context) {},
+	}
+	v.Show()
+	v.form.port = "8123"
+	draft := filepath.Join(receiveDir, "draft")
+	v.form.directory = draft
+	view := ui.NewTester(v.Dialog, 600, 420)
+
+	body, ok := view.AccessByRole(ui.RoleScroll, "")
+	if !ok {
+		t.Fatal("settings body is not scrollable")
+	}
+	view.Scroll(body.Bounds.X+body.Bounds.W/2, body.Bounds.Y+body.Bounds.H/2, 0, 1000)
+	button, ok := view.AccessByRole(ui.RoleButton, "打开数据目录")
+	if !ok || button.Offscreen || !button.Focusable || opened != "" {
+		t.Fatalf("data directory button: %+v, opened %q before activation", button, opened)
+	}
+	if err := view.Click("打开数据目录"); err != nil {
+		t.Fatal(err)
+	}
+	if opened != dataDir || issueTitle != "" || issueDetail != "" {
+		t.Fatalf("opened %q, draft directory %q, issue %q %q", opened, v.form.directory, issueTitle, issueDetail)
+	}
+	if !v.Open || v.form.port != "8123" || v.form.directory != draft {
+		t.Fatalf("opening data directory changed Settings draft: open=%t, port=%q, directory=%q", v.Open, v.form.port, v.form.directory)
+	}
+
+	openErr = errors.New("存储卷已断开")
+	view.Key(0, ui.KeyEnter)
+	if issueTitle != "无法打开数据目录" || issueDetail != openErr.Error() || !v.Open {
+		t.Fatalf("keyboard open failure: title %q, detail %q, dialog open %t", issueTitle, issueDetail, v.Open)
+	}
+}
 
 func TestSettingsScrollKeepsFooterVisible(t *testing.T) {
 	const lastSetting = "启动失败：无法绑定端口"

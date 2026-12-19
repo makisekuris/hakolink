@@ -6,49 +6,57 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+
+	"github.com/adrg/xdg"
 )
 
-func TestPortableDataDirectory(t *testing.T) {
-	t.Chdir(t.TempDir())
-	if err := os.Mkdir("hakolink_data", 0o700); err != nil {
-		t.Fatal(err)
+func TestLinuxStartupUsesXDGDataHome(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("requires Linux XDG defaults")
 	}
-	bundleBin := filepath.Join("My Copy.app", "Contents", "MacOS")
-	bundleDataParent := bundleBin
-	if runtime.GOOS == "darwin" {
-		bundleDataParent = "."
-	}
-	plainMacOS := filepath.Join("tools", "Contents", "MacOS")
-	for _, tc := range []struct{ name, binDir, dataParent string }{
-		{"standalone", ".", "."},
-		{"app bundle", bundleBin, bundleDataParent},
-		{"ordinary MacOS directory", plainMacOS, plainMacOS},
+	for _, tc := range []struct {
+		name, dataHome string
+	}{
+		{"default", ""},
+		{"relative path ignored", "relative"},
+		{"custom directory", filepath.Join(t.TempDir(), "Custom Data")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			root := t.TempDir()
-			binDir := filepath.Join(root, tc.binDir)
-			if err := os.MkdirAll(binDir, 0o700); err != nil {
-				t.Fatal(err)
+			home := t.TempDir()
+			t.Cleanup(xdg.Reload)
+			t.Setenv("HOME", home)
+			t.Setenv("XDG_DATA_HOME", tc.dataHome)
+			xdg.Reload()
+			want := filepath.Join(home, ".local", "share", "hakolink")
+			if filepath.IsAbs(tc.dataHome) {
+				want = filepath.Join(tc.dataHome, "hakolink")
 			}
-			executable := filepath.Join(binDir, "hakolink-desktop")
-			dir := filepath.Join(root, tc.dataParent, "hakolink_data")
-			if got, err := portableDataDirectory(executable); got != dir || !errors.Is(err, os.ErrNotExist) {
-				t.Fatalf("missing directory: got (%q, %v), want (%q, os.ErrNotExist)", got, err, dir)
-			}
-			if err := os.Mkdir(dir, 0o700); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(dir, "history.json"), []byte("{}"), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			if got, err := portableDataDirectory(executable); got != dir || err != nil {
-				t.Fatalf("existing directory: got (%q, %v), want (%q, nil)", got, err, dir)
-			}
-			entries, err := os.ReadDir(dir)
+			testDataDirectoryRestart(t, want, defaultDataDirectory)
+			entries, err := os.ReadDir(want)
 			if err != nil || len(entries) != 1 || entries[0].Name() != "history.json" {
 				t.Fatalf("after write check: entries %v, error %v", entries, err)
 			}
 		})
+	}
+}
+
+func TestDataDirectoryRejectsInvalidHome(t *testing.T) {
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+		t.Skip("requires a per-user data directory")
+	}
+	root := t.TempDir()
+	t.Chdir(root)
+	t.Cleanup(xdg.Reload)
+	t.Setenv("XDG_DATA_HOME", "")
+	for _, home := range []string{"", "relative"} {
+		t.Setenv("HOME", home)
+		xdg.Reload()
+		if dir, err := defaultDataDirectory(); err == nil {
+			t.Fatalf("accepted HOME %q with data directory %q", home, dir)
+		}
+	}
+	if entries, err := os.ReadDir(root); err != nil || len(entries) != 0 {
+		t.Fatalf("invalid home left files in the working directory: %v, %v", entries, err)
 	}
 }
 
@@ -78,7 +86,7 @@ func TestPortableDataDirectoryInvalidEntry(t *testing.T) {
 			if err := tc.create(t, dir); err != nil {
 				t.Fatal(err)
 			}
-			got, err := portableDataDirectory(filepath.Join(root, "hakolink-desktop"))
+			got, err := portableDataDirectory(filepath.Join(root, "hakolink-desktop.exe"))
 			if got != dir || err == nil || errors.Is(err, os.ErrNotExist) {
 				t.Fatalf("existing invalid entry: got (%q, %v), want %q and a directory error", got, err, dir)
 			}
@@ -96,7 +104,7 @@ func TestCheckDataDirectoryRequiresAbsolutePaths(t *testing.T) {
 			t.Errorf("accepted data directory %q", dir)
 		}
 	}
-	if dir, err := portableDataDirectory("hakolink-desktop"); dir != "" || err == nil {
+	if dir, err := portableDataDirectory("hakolink-desktop.exe"); dir != "" || err == nil {
 		t.Fatalf("relative executable gave (%q, %v)", dir, err)
 	}
 }

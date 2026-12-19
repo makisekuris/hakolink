@@ -86,6 +86,7 @@ func (a *application) settingsPanel(c *ui.Context) {
 		Panel: &a.settings, Server: a.server,
 		NetworkIssue: a.networkIssue, StartErr: a.startErr, NotificationIssue: a.notifications.issue,
 		Start: a.start, Stop: a.closeServer, Report: a.report, Version: a.settingsRelease,
+		OpenFolder: mygo.Shell.OpenPath,
 		ApplyAppearance: func(source mygo.ThemeSource) {
 			if a.window != nil {
 				mygo.Theme.SetSource(source)
