@@ -149,7 +149,12 @@ func (v View) memberPicker(c *ui.Context, files []share.Share) {
 	}
 	t := c.Theme()
 	if d.op == addToGroup {
-		ui.Text(c, "加入到「"+d.group.Name+"」").FontWeight(600).SingleLine().TruncateMiddle().Tooltip(d.group.Name)
+		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+			ui.Text(c, "加入到「"+d.group.Name+"」").FontWeight(600).SingleLine().TruncateMiddle().
+				Tooltip(d.group.Name).Grow(1).MinWidth(0)
+			components.Button(c, "从文件夹导入", components.Outline, v.Server() == nil || v.picking || len(d.picked) > 0).
+				OnClick(func() { v.chooseFolder(d.group) })
+		})
 		if len(candidates) == 0 {
 			ui.Text(c, "列表中暂无可加入的文件。").TextColor(t.TextMuted)
 			return

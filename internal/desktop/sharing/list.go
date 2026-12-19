@@ -17,7 +17,7 @@ func (v View) List(c *ui.Context, files []share.Share, blockDrops bool) {
 	zone := ui.Column(c).Grow(1)
 	if running && !blockDrops && !p.busy() && p.selected == nil && !p.drawer.open && !p.removal.open {
 		if paths := zone.DroppedFiles(); len(paths) > 0 {
-			v.sharePaths(paths)
+			v.dropPaths(paths, c.Services().Invalidate)
 		}
 		if zone.FileDragOver() {
 			zone.Radius(10).Background(c.Theme().SurfaceHover)
@@ -32,10 +32,10 @@ func (v View) List(c *ui.Context, files []share.Share, blockDrops bool) {
 		p.list.Key = func(i int) any { return rows[i].key() }
 		components.TransferList(c, &p.list, len(rows), components.TransferListOptions{
 			Label: "共享文件列表", ToolbarLabel: "共享文件操作", EmptyHint: hint,
-			AddLabel: "添加共享", AddTooltip: "也可以将文件拖到共享列表",
+			AddLabel: "添加共享", AddTooltip: "选择文件，也可拖入文件或文件夹",
 			AddDisabled: !running || p.busy(), OnAdd: v.chooseFiles,
 			Joined:  len(v.groups) > 0,
-			Actions: func(add func()) { v.groupActions(c, add) },
+			Actions: func(add func() ui.Element) { v.groupActions(c, add) },
 		}, func(i int) {
 			v.listRow(c, rows[i], i == 0)
 		})

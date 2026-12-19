@@ -12,19 +12,20 @@ type TransferListOptions struct {
 	AddDisabled                    bool
 	OnAdd                          func()
 	// Actions can put additional controls alongside the standard add button.
-	Actions func(add func())
+	Actions func(add func() ui.Element)
 	// Joined rows supply their own spacing inside and between sections.
 	Joined bool
 }
 
 func TransferList(c *ui.Context, state *ui.ListState, count int, options TransferListOptions, row func(int)) {
-	add := func() {
+	add := func() ui.Element {
 		button := Button(c, options.AddLabel, TransferAdd, options.AddDisabled).OnClick(options.OnAdd)
 		if options.AddTooltip != "" {
 			button.Tooltip(options.AddTooltip)
 		}
+		return button
 	}
-	actions := add
+	actions := func() { add() }
 	if options.Actions != nil {
 		actions = func() { options.Actions(add) }
 	}

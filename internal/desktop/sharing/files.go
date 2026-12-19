@@ -25,6 +25,7 @@ func (v *View) Files() []share.Share {
 		row := &catalog.Files[i]
 		v.saved[row.File.Path] = row
 	}
+	v.finishFolderWork()
 	var live []share.Share
 	if server := v.Server(); server != nil {
 		live = server.Snapshot()

@@ -14,6 +14,7 @@ type Panel struct {
 	picking     bool
 	publication <-chan error
 	form        shareForm
+	folder      *folderImport
 	sources     *archiveSources
 	list        ui.ListState
 	drawer      drawerState
@@ -43,7 +44,7 @@ type View struct {
 }
 
 func (p *Panel) busy() bool {
-	return p.picking || p.form.open || p.publication != nil || p.groupEdit.open || p.batch.result != nil || p.batch.open
+	return p.picking || p.form.open || p.folder != nil || p.publication != nil || p.groupEdit.open || p.batch.result != nil || p.batch.open
 }
 
 // Dialogs draws the sharing overlays after the main window content.
@@ -52,6 +53,7 @@ func (v View) Dialogs(c *ui.Context, files []share.Share) {
 	v.removeFileDialog(c)
 	v.shareFormDialog(c)
 	v.groupDialog(c, files)
+	v.folderDialog(c, files)
 	v.groupFailureDialog(c)
 }
 
@@ -59,6 +61,7 @@ func (v View) Dialogs(c *ui.Context, files []share.Share) {
 // Publication workers may still finish, but their buffered result is dropped
 // and cannot mutate the next server's form or picker state.
 func (p *Panel) ServerStopped() {
+	p.closeFolder()
 	p.publication = nil
 	p.batch = groupBatch{}
 	p.form = shareForm{}

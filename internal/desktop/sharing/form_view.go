@@ -31,21 +31,7 @@ func (v View) shareFormDialog(c *ui.Context) {
 			}
 		})
 	}, func() {
-		lifetime := components.Field(c, "hours", "有效期（小时）", "从开始共享时计时。", &f.lifetimeHours, func() {
-			if hours, err := f.parseLifetimeHours(); err == nil && hours > 24 {
-				ui.Text(c, shareLifetimePreview(hours)).FontSize(13).TextColor(t.TextMuted).SingleLine().Shrink(0)
-			}
-		})
-		lifetime.Placeholder("不限时").Disabled(busy)
-		hours, hoursErr := f.parseLifetimeHours()
-		components.FieldError(c, lifetime, hoursErr)
-
-		count := components.Field(c, "requests", "下载次数", "", &f.maxRequests, nil)
-		count.Placeholder("不限次数").Disabled(busy)
-		requests, requestsErr := f.parseMaxRequests()
-		components.FieldError(c, count, requestsErr)
-		limits = history.ShareLimits{LifetimeHours: hours, MaxRequests: requests}
-		valid = hoursErr == nil && requestsErr == nil
+		limits, valid = shareLimitFields(c, &f.lifetimeHours, &f.maxRequests, "从开始共享时计时。", busy)
 
 		if busy {
 			ui.Text(c, "正在创建共享链接…").Role(ui.RoleStatus).TextColor(t.TextMuted).FontSize(13)
@@ -72,4 +58,21 @@ func (v View) shareFormDialog(c *ui.Context) {
 			v.closeShareForm()
 		}
 	}
+}
+
+func shareLimitFields(c *ui.Context, lifetimeHours, maxRequests *string, hint string, busy bool) (history.ShareLimits, bool) {
+	lifetime := components.Field(c, "hours", "有效期（小时）", hint, lifetimeHours, func() {
+		if hours, err := parseLifetimeHours(*lifetimeHours); err == nil && hours > 24 {
+			ui.Text(c, shareLifetimePreview(hours)).FontSize(13).TextColor(c.Theme().TextMuted).SingleLine().Shrink(0)
+		}
+	})
+	lifetime.Placeholder("不限时").Disabled(busy)
+	hours, hoursErr := parseLifetimeHours(*lifetimeHours)
+	components.FieldError(c, lifetime, hoursErr)
+
+	count := components.Field(c, "requests", "下载次数", "", maxRequests, nil)
+	count.Placeholder("不限次数").Disabled(busy)
+	requests, requestsErr := parseMaxRequests(*maxRequests)
+	components.FieldError(c, count, requestsErr)
+	return history.ShareLimits{LifetimeHours: hours, MaxRequests: requests}, hoursErr == nil && requestsErr == nil
 }

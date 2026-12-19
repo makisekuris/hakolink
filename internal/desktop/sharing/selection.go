@@ -37,12 +37,27 @@ func (s selection) allIn(id string) bool {
 	return true
 }
 
-func (v View) groupActions(c *ui.Context, add func()) {
+func (v View) groupActions(c *ui.Context, add func() ui.Element) {
 	selecting := v.selected != nil
 	if selecting {
 		v.selectionActions(c)
 	} else {
-		add()
+		ui.Row(c).Gap(1).Children(func() {
+			r := c.Theme().Radius
+			add().Radius(r, 0, 0, r)
+			components.ButtonBase(c.Key("add-menu"), components.TransferAdd, v.Server() == nil || v.busy()).
+				Width(30).Radius(0, r, r, 0).Label("添加共享方式").Tooltip("选择文件或从文件夹导入").
+				Children(func() {
+					ui.Icon(c, groupChevron).Size(14, 14).Rotate(90).AccessHidden(true)
+				}).PopoverMenuButton(func(m *ui.Menu) {
+				if m.Item("选择文件").Chosen() {
+					v.chooseFiles()
+				}
+				if m.Item("从文件夹导入").Chosen() {
+					v.chooseFolder(history.Group{})
+				}
+			}, ui.PopoverMenuButtonOptions{At: ui.AnchorBottomStart, Self: ui.AnchorTopStart})
+		})
 		components.Button(c.Key("new-group"), "新建分组", components.Outline, v.History == nil || v.busy()).
 			OnClick(func() { v.newGroup(nil) })
 		if len(v.saved) == 0 {
@@ -160,6 +175,9 @@ func (v View) groupMenu(c *ui.Context, group history.Group) {
 	v.moreMenu(c, group.Name, func(m *ui.Menu) {
 		if m.Item("加入文件").Chosen() {
 			v.addMembers(group)
+		}
+		if m.Item("从文件夹导入").Disabled(v.Server() == nil).Chosen() {
+			v.chooseFolder(group)
 		}
 		if m.Item("重命名分组").Chosen() {
 			v.groupEdit = groupEdit{open: true, op: renameGroup, group: group, name: group.Name}

@@ -1,7 +1,9 @@
 package sharing
 
 import (
+	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/egoist/mygo"
 
@@ -9,29 +11,60 @@ import (
 )
 
 func (v View) chooseFiles() {
-	p := v.Panel
+	v.choosePaths(false, history.Group{})
+}
+
+func (v View) chooseFolder(target history.Group) {
+	v.choosePaths(true, target)
+}
+
+func (v View) choosePaths(folder bool, target history.Group) {
 	server := v.Server()
-	if server == nil || p.busy() {
+	fromGroup := folder && v.groupEdit.open && v.groupEdit.op == addToGroup && !v.picking
+	if server == nil || (v.busy() && !fromGroup) {
 		return
 	}
-	p.picking = true
+	v.picking = true
+	kind := "文件"
+	if folder {
+		kind = "文件夹"
+	}
 	window := v.Window
 	go func() {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
-			Parent: window, Title: "选择要共享的文件", ButtonLabel: "选择", Multiple: true,
+			Parent: window, Title: "选择要共享的" + kind, ButtonLabel: "选择", Multiple: !folder, Directory: folder,
 		})
 		window.Update(func() {
 			if v.Server() != server {
 				return // The picker belonged to a stopped service.
 			}
-			p.picking = false
+			v.picking = false
 			if err != nil {
-				v.Report("无法选择文件", err.Error())
+				v.Report("无法选择"+kind, err.Error())
 				return
 			}
-			v.sharePaths(paths)
+			if folder && len(paths) != 0 {
+				v.groupEdit = groupEdit{}
+				v.startFolder(paths[0], target, nil, window.Invalidate)
+			} else if !folder {
+				v.sharePaths(paths)
+			}
 		})
 	}()
+}
+
+// Each dropped directory gets one confirmation. Loose files keep the
+// existing per-file dialog, including when mixed with directories.
+func (v View) dropPaths(paths []string, invalidate func()) {
+	for i, path := range paths {
+		if info, err := os.Lstat(path); err == nil && info.IsDir() {
+			rest := slices.Delete(slices.Clone(paths), i, i+1)
+			rest = slices.DeleteFunc(rest, func(other string) bool { return filepath.Clean(path) == filepath.Clean(other) })
+			v.startFolder(path, history.Group{}, rest, invalidate)
+			return
+		}
+	}
+	v.sharePaths(paths)
 }
 
 func (v View) sharePaths(paths []string) {

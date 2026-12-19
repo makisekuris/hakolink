@@ -74,8 +74,8 @@ func (v View) finishPublication() {
 	}
 }
 
-func (f *shareForm) parseLifetimeHours() (int64, error) {
-	value := strings.TrimSpace(f.lifetimeHours)
+func parseLifetimeHours(text string) (int64, error) {
+	value := strings.TrimSpace(text)
 	if value == "" {
 		return 0, nil
 	}
@@ -86,8 +86,8 @@ func (f *shareForm) parseLifetimeHours() (int64, error) {
 	return hours, (history.ShareLimits{LifetimeHours: hours}).Validate()
 }
 
-func (f *shareForm) parseMaxRequests() (uint64, error) {
-	value := strings.TrimSpace(f.maxRequests)
+func parseMaxRequests(text string) (uint64, error) {
+	value := strings.TrimSpace(text)
 	if value == "" {
 		return 0, nil
 	}

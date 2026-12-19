@@ -174,7 +174,16 @@ func TestTransferPanelActionsAtMinimumSize(t *testing.T) {
 			if !populated {
 				hint, ok := v.Find(p.hint)
 				panel, found := v.AccessByRole(ui.RoleTabPanel, p.name)
-				offset := b.X + b.W/2 - (panel.Bounds.X + panel.Bounds.W/2)
+				actionWidth := b.W
+				if p.name == "共享文件" {
+					menu, present := v.AccessByRole(ui.RoleMenuButton, "添加共享方式")
+					if !present || menu.Offscreen || menu.Bounds.Y != b.Y || menu.Bounds.H != b.H ||
+						math.Abs(float64(menu.Bounds.X-b.X-b.W-1)) > .5 {
+						t.Fatalf("misaligned file and folder actions: %v, %+v", b, menu)
+					}
+					actionWidth = menu.Bounds.X + menu.Bounds.W - b.X
+				}
+				offset := b.X + actionWidth/2 - (panel.Bounds.X + panel.Bounds.W/2)
 				if !ok || !found || hint.Y+hint.H > b.Y || offset < -1 || offset > 1 {
 					t.Fatalf("%s empty panel: button %v, hint %v, panel %v", p.name, b, hint, panel.Bounds)
 				}

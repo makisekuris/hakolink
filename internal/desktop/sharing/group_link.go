@@ -83,13 +83,17 @@ func (v View) groupLinkNotice(c *ui.Context, files []share.Share) {
 				visible++
 			}
 		}
-		notice := "分组链接已打开，所选文件在可下载时会出现在列表中。"
-		if visible > 0 {
-			notice = fmt.Sprintf("加入后，持有分组链接的人将能下载其中 %d 个文件。", visible)
-		}
-		colors := components.ButtonColors(c.Theme(), components.Warning)
-		ui.Text(c, notice).Role(ui.RoleStatus).FontSize(13).TextColor(colors.Ink).
-			Background(colors.Fill).Radius(6).Padding(7, 10).Shrink(0)
+		groupVisibilityNotice(c, visible)
 		return
 	}
+}
+
+func groupVisibilityNotice(c *ui.Context, visible int) {
+	notice := "分组链接已打开，所选文件在可下载时会出现在列表中。"
+	if visible > 0 {
+		notice = fmt.Sprintf("加入后，持有分组链接的人将能下载其中 %d 个文件。", visible)
+	}
+	colors := components.ButtonColors(c.Theme(), components.Warning)
+	ui.Text(c, notice).Role(ui.RoleStatus).FontSize(13).TextColor(colors.Ink).
+		Background(colors.Fill).Radius(6).Padding(7, 10).Shrink(0)
 }
