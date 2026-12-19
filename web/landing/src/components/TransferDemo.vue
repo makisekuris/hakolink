@@ -61,18 +61,14 @@ const stageLabels = {
               >
               <div class="hk-browser-line">
                 <span class="hk-measure">{{ transferFile.size }}</span>
-                <span class="hk-browser-action bg-primary text-primary-foreground">{{
-                  copy.downloadAction
-                }}</span>
+                <span class="hk-browser-action">{{ copy.downloadAction }}</span>
               </div>
             </div>
             <div data-scene="receive">
               <strong>{{ copy.uploadAction }}</strong>
               <div class="hk-browser-line">
                 <span class="hk-measure">{{ copy.oneFile }}</span>
-                <span class="hk-browser-action bg-primary text-primary-foreground">{{
-                  copy.chooseFile
-                }}</span>
+                <span class="hk-browser-action">{{ copy.chooseFile }}</span>
               </div>
             </div>
           </div>
@@ -265,12 +261,11 @@ const stageLabels = {
   translate: var(--hk-align-x) 0;
   transform: translateY(var(--hk-align-y));
   overflow: hidden;
-  color-scheme: light;
-  border: 1px solid #e4e4e7;
+  border: 1px solid var(--rule);
   border-radius: 9px;
-  background: #fff;
-  color: #18181b;
-  box-shadow: 0 4px 10px rgb(72 47 29 / 0.075);
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 0 4px 10px light-dark(rgb(72 47 29 / 0.075), rgb(0 0 0 / 0.35));
 }
 
 .hk-browser {
@@ -283,9 +278,8 @@ const stageLabels = {
   gap: 6px;
   min-height: 34px;
   padding: 4px 12px;
-  border-bottom: 1px solid #e4e4e7;
-  background: #fff;
-  color: #52525b;
+  border-bottom: 1px solid var(--rule);
+  color: var(--muted);
   font-size: clamp(12px, 2.65cqw, 14px);
 }
 
@@ -322,7 +316,7 @@ const stageLabels = {
 
 .hk-measure {
   display: block;
-  color: #52525b;
+  color: var(--muted);
   font-size: clamp(11.5px, 2.5cqw, 13px);
   font-variant-numeric: tabular-nums;
 }
@@ -331,6 +325,8 @@ const stageLabels = {
   flex: none;
   padding: 3px 8px;
   border-radius: 5px;
+  background: var(--copper);
+  color: var(--paper);
   font-size: clamp(12px, 2.65cqw, 14px);
 }
 
@@ -365,8 +361,8 @@ const stageLabels = {
   width: 30px;
   height: 37px;
   padding-bottom: 4px;
-  background: #f3e7d5;
-  color: #71482e;
+  background: var(--hk-paper);
+  color: var(--copper-on-tint);
   clip-path: polygon(0 0, 65% 0, 100% 28%, 100% 100%, 0 100%);
   font:
     650 10px/1.2 ui-monospace,

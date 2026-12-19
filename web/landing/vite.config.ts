@@ -38,6 +38,7 @@ export default defineConfig({
   },
   test: {
     environment: 'jsdom',
+    css: true,
     include: ['tests/**/*.test.ts'],
     clearMocks: true,
   },
