@@ -36,6 +36,49 @@ func clickGroupControl(t *testing.T, view *ui.Tester, name string) {
 	}
 }
 
+func TestShareActionsHaveMatchingBounds(t *testing.T) {
+	for _, names := range [][]string{nil, {"notes.txt"}} {
+		view, _ := groupTester(t, names...)
+		for _, scale := range []float32{1, 1.5} {
+			view.SetPreferences(ui.Preferences{TextScale: scale})
+			add, hasAdd := view.AccessByRole(ui.RoleButton, "添加共享")
+			menu, hasMenu := view.AccessByRole(ui.RoleMenuButton, "添加共享方式")
+			group, hasGroup := view.AccessByRole(ui.RoleButton, "新建分组")
+			a, m, g := add.Bounds, menu.Bounds, group.Bounds
+			if !hasAdd || !hasMenu || !hasGroup || add.Offscreen || menu.Offscreen || group.Offscreen {
+				t.Fatalf("missing sharing actions: %v", view.Texts())
+			}
+			width := m.X + m.W - a.X
+			aligned := g.X == a.X && g.Y >= a.Y+a.H
+			if len(names) > 0 {
+				aligned = g.Y == a.Y && g.X >= m.X+m.W
+			}
+			if !aligned || a.H < 32 || a.H != m.H || a.H != g.H || a.Y != m.Y || math.Abs(float64(width-g.W)) > .5 {
+				t.Errorf("files=%d text scale=%g: add %v, menu %v, new group %v", len(names), scale, a, m, g)
+			}
+		}
+	}
+}
+
+func TestSelectionActionsAlignRight(t *testing.T) {
+	view, _ := groupTester(t, "notes.txt")
+	for _, width := range []int{532, 900} {
+		view.SetSize(width, 420)
+		enter, _ := view.AccessByRole(ui.RoleButton, "选择")
+		clickGroupControl(t, view, "选择")
+		right := enter.Bounds.X
+		for _, label := range []string{"删除选中", "移出分组", "加入分组", "新建分组", "全选文件"} {
+			item, ok := view.Access(label)
+			b := item.Bounds
+			if !ok || item.Offscreen || b.X < 0 || math.Abs(float64(right-b.X-b.W-8)) > .5 {
+				t.Fatalf("width %d: %s at %v should sit 8 units before x=%g", width, label, b, right)
+			}
+			right = b.X
+		}
+		clickGroupControl(t, view, "取消")
+	}
+}
+
 func TestSelectionToolbarIconToggle(t *testing.T) {
 	view, _ := groupTester(t, "notes.txt")
 	for _, dark := range []bool{false, true} {

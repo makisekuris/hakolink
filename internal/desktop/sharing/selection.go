@@ -37,40 +37,53 @@ func (s selection) allIn(id string) bool {
 	return true
 }
 
-func (v View) groupActions(c *ui.Context, add func() ui.Element) {
+func (v View) groupActions(c *ui.Context, add func() ui.Element, empty bool) {
 	selecting := v.selected != nil
-	if selecting {
-		v.selectionActions(c)
-	} else {
-		ui.Row(c).Gap(1).Children(func() {
-			r := c.Theme().Radius
-			add().Radius(r, 0, 0, r)
-			components.ButtonBase(c.Key("add-menu"), components.TransferAdd, v.Server() == nil || v.busy()).
-				Width(30).Radius(0, r, r, 0).Label("添加共享方式").Tooltip("选择文件或从文件夹导入").
-				Children(func() {
-					ui.Icon(c, groupChevron).Size(14, 14).Rotate(90).AccessHidden(true)
-				}).PopoverMenuButton(func(m *ui.Menu) {
-				if m.Item("选择文件").Chosen() {
-					v.chooseFiles()
-				}
-				if m.Item("从文件夹导入").Chosen() {
-					v.chooseFolder(history.Group{})
-				}
-			}, ui.PopoverMenuButtonOptions{At: ui.AnchorBottomStart, Self: ui.AnchorTopStart})
+	if !selecting {
+		actions := ui.Grid(c)
+		if empty {
+			actions.Columns(1).GridRows(2).Gap(10)
+		} else {
+			actions.Columns(2).Gap(8)
+		}
+		actions.Children(func() {
+			v.addShareButton(c, add)
+			components.Button(c.Key("new-group"), "新建分组", components.Outline, v.History == nil || v.busy()).
+				OnClick(func() { v.newGroup(nil) })
 		})
-		components.Button(c.Key("new-group"), "新建分组", components.Outline, v.History == nil || v.busy()).
-			OnClick(func() { v.newGroup(nil) })
 		if len(v.saved) == 0 {
 			return
 		}
 	}
 	ui.Box(c).Grow(1)
+	if selecting {
+		v.selectionActions(c)
+	}
 	components.SelectionButton(c.Key("select"), selecting, v.busy()).OnClick(func() {
 		if selecting {
 			v.selected = nil
 		} else {
 			v.selected = make(selection)
 		}
+	})
+}
+
+func (v View) addShareButton(c *ui.Context, add func() ui.Element) {
+	ui.Row(c).AlignItems(ui.Stretch).Gap(1).Children(func() {
+		r := c.Theme().Radius
+		add().Grow(1).Radius(r, 0, 0, r)
+		components.ButtonBase(c.Key("add-menu"), components.TransferAdd, v.Server() == nil || v.busy()).
+			Width(30).Radius(0, r, r, 0).Label("添加共享方式").Tooltip("选择文件或从文件夹导入").
+			Children(func() {
+				ui.Icon(c, groupChevron).Size(14, 14).Rotate(90).AccessHidden(true)
+			}).PopoverMenuButton(func(m *ui.Menu) {
+			if m.Item("选择文件").Chosen() {
+				v.chooseFiles()
+			}
+			if m.Item("从文件夹导入").Chosen() {
+				v.chooseFolder(history.Group{})
+			}
+		}, ui.PopoverMenuButtonOptions{At: ui.AnchorBottomStart, Self: ui.AnchorTopStart})
 	})
 }
 

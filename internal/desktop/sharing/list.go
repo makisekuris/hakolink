@@ -35,7 +35,7 @@ func (v View) List(c *ui.Context, files []share.Share, blockDrops bool) {
 			AddLabel: "添加共享", AddTooltip: "选择文件，也可拖入文件或文件夹",
 			AddDisabled: !running || p.busy(), OnAdd: v.chooseFiles,
 			Joined:  len(v.groups) > 0,
-			Actions: func(add func() ui.Element) { v.groupActions(c, add) },
+			Actions: func(add func() ui.Element) { v.groupActions(c, add, len(rows) == 0) },
 		}, func(i int) {
 			v.listRow(c, rows[i], i == 0)
 		})
