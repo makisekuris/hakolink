@@ -91,12 +91,16 @@ button:focus-visible {
 }
 
 .choose {
-  background: var(--primary);
+  background: var(--primary-button);
   color: #fff;
 }
 
-.dropzone:hover .choose {
-  background: #27272a;
+#file:enabled + .dropzone:hover .choose {
+  background: var(--primary-hover);
+}
+
+#file:enabled + .dropzone:active .choose {
+  background: var(--primary-pressed);
 }
 
 #cancel {

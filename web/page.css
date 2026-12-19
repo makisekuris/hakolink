@@ -7,6 +7,17 @@
   --border: #e4e4e7;
   --muted: #52525b;
   --primary: #18181b;
+  --primary-button: #9f6844;
+  --primary-hover: #895739;
+  --primary-pressed: #76492f;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --primary-button: var(--primary);
+    --primary-hover: #27272a;
+    --primary-pressed: var(--primary-hover);
+  }
 }
 
 * {
