@@ -77,7 +77,7 @@ func TestSettingsContentEdges(t *testing.T) {
 	a.settings.Show()
 	v := ui.NewTester(a.view, minWindowWidth, minWindowHeight)
 	heading := visibleBounds(t, v, ui.RoleHeading, "设置")
-	logo := visibleBounds(t, v, ui.RoleLink, "打开 HakoLink 的 GitHub 仓库")
+	logo := visibleBounds(t, v, ui.RoleLink, "打开 HakoLink 官网")
 	divider := visibleBounds(t, v, ui.RoleSeparator, "")
 	port := visibleBounds(t, v, ui.RoleTextField, "首选 HTTP 端口")
 	save := visibleBounds(t, v, ui.RoleButton, "保存设置")

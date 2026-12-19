@@ -5,6 +5,9 @@ import (
 	"strings"
 )
 
+// WebsiteURL is the public homepage linked from Settings and LAN pages.
+const WebsiteURL = "https://hakolink.misaguru.com"
+
 // VERSION contains the release version followed by the macOS bundle build number.
 //
 //go:embed VERSION

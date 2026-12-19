@@ -46,18 +46,18 @@ func (v View) Dialog(c *ui.Context) {
 				Height(height).FixedLineHeight(height)
 			logo := components.BrandLockup(t)
 			logoWidth, logoHeight := logo.Size()
-			const repositoryLabel = "打开 HakoLink 的 GitHub 仓库"
-			logoLink := ui.ButtonBase(c.Key("settings-repository")).Role(ui.RoleLink).Radius(t.Radius).
-				Label(repositoryLabel).Tooltip(repositoryLabel).Cursor(ui.CursorPointer)
+			const websiteLabel = "打开 HakoLink 官网"
+			logoLink := ui.ButtonBase(c.Key("settings-website")).Role(ui.RoleLink).Radius(t.Radius).
+				Label(websiteLabel).Tooltip(websiteLabel).Cursor(ui.CursorPointer)
 			if logoLink.Hovered() {
 				logoLink.Background(t.SurfaceHover)
 			}
 			logoLink.Children(func() {
 				ui.Image(c, logo).Size(height*logoWidth/logoHeight, height).AccessHidden(true)
 			}).OnClick(func() {
-				c.OpenURLThen(buildinfo.RepositoryURL, func(err error) {
+				c.OpenURLThen(buildinfo.WebsiteURL, func(err error) {
 					if err != nil {
-						v.Report("无法打开 GitHub 仓库", err.Error())
+						v.Report("无法打开 HakoLink 官网", err.Error())
 					}
 				})
 			})

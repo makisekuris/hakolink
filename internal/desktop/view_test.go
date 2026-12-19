@@ -190,7 +190,7 @@ func TestSettingsAtMinimumSize(t *testing.T) {
 	if _, ok := view.AccessByRole(ui.RoleDialog, "设置"); !ok || !view.HasText(dir) {
 		t.Fatalf("missing settings dialog: %v", view.Texts())
 	}
-	logo, ok := view.AccessByRole(ui.RoleLink, "打开 HakoLink 的 GitHub 仓库")
+	logo, ok := view.AccessByRole(ui.RoleLink, "打开 HakoLink 官网")
 	if !ok || !logo.Focusable || logo.Offscreen {
 		t.Fatalf("settings logo is not accessible as a link: %+v", logo)
 	}
@@ -200,8 +200,7 @@ func TestSettingsAtMinimumSize(t *testing.T) {
 	}
 	click(logo.Name)
 	view.Key(0, ui.KeyEnter)
-	const repositoryURL = "https://github.com/makisekuris/hakolink"
-	if urls := view.OpenedURLs(); !slices.Equal(urls, []string{repositoryURL, repositoryURL}) || !a.settings.Open {
+	if urls := view.OpenedURLs(); !slices.Equal(urls, []string{buildinfo.WebsiteURL, buildinfo.WebsiteURL}) || !a.settings.Open {
 		t.Fatalf("mouse and keyboard activation opened %v, settings open %t", urls, a.settings.Open)
 	}
 	click("首选 HTTP 端口")

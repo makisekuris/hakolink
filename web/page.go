@@ -10,6 +10,7 @@ import (
 	"strconv"
 
 	"hakolink/assets"
+	"hakolink/internal/buildinfo"
 )
 
 //go:embed page.html page.css size.js receive.html receive.css receive.js link-not-found.html download.html download.css group.html group.css group.js
@@ -18,13 +19,15 @@ var pageAssets embed.FS
 var pageTemplates = template.Must(template.ParseFS(pageAssets, "*"))
 
 type pageBrand struct {
-	Logo    template.URL
-	Favicon template.URL
+	WebsiteURL string
+	Logo       template.URL
+	Favicon    template.URL
 }
 
 var brand = pageBrand{
-	Logo:    svgDataURL(assets.LockupLightSVG),
-	Favicon: svgDataURL(assets.FaviconSVG),
+	WebsiteURL: buildinfo.WebsiteURL,
+	Logo:       svgDataURL(assets.LockupLightSVG),
+	Favicon:    svgDataURL(assets.FaviconSVG),
 }
 
 // svgDataURL wraps bundled artwork for a page that needs no asset requests.
