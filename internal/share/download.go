@@ -71,13 +71,47 @@ func (s *Server) Remove(path string) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, f := range s.files {
-		if f.share.Path == path {
-			f.removed = true
-			s.revoke(f)
-		}
-	}
+	s.removeLiveFilesLocked(map[string]struct{}{path: {}})
 	return nil
+}
+
+// RemoveFiles deletes the selected shares in one history edit, then revokes
+// every live generation at each selected path. Accepted readers keep their
+// descriptors and finish without recreating the removed history.
+func (s *Server) RemoveFiles(files []history.Summary) error {
+	s.historyMu.Lock()
+	defer s.historyMu.Unlock()
+	if err := s.store.RemoveFiles(files); err != nil {
+		return err
+	}
+	s.removeLiveFiles(files)
+	return nil
+}
+
+// removeLiveFiles runs after a successful history edit. The caller holds
+// historyMu so no new publication can become live between the two edits.
+func (s *Server) removeLiveFiles(files []history.Summary) {
+	paths := make(map[string]struct{}, len(files))
+	for _, file := range files {
+		paths[file.File.Path] = struct{}{}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.removeLiveFilesLocked(paths)
+}
+
+// removeLiveFilesLocked marks every generation of the paths removed and
+// revokes its published link. Matching by path also finds draining generations.
+// The caller holds historyMu and mu. The store edit has already succeeded, so
+// an in-use reader keeps its descriptor and finishDownload skips history.
+func (s *Server) removeLiveFilesLocked(paths map[string]struct{}) {
+	for _, f := range s.files {
+		if _, ok := paths[f.share.Path]; !ok {
+			continue
+		}
+		f.removed = true
+		s.revoke(f)
+	}
 }
 
 // Revoke also cancels a pending restore. Leave the switch on if the owner

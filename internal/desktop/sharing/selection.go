@@ -92,6 +92,11 @@ func (v View) selectionActions(c *ui.Context) {
 		OnClick(func() { v.moveToGroup(v.selected) })
 	components.Button(c.Key("ungroup-selection"), "移出分组", components.Outline, v.selected.allIn("")).
 		OnClick(func() { v.ungroup(v.selected) })
+	remove := components.Button(c.Key("remove-selection"), "删除选中", components.Outline, n == 0)
+	if n > 0 {
+		styleRemovalAction(c, remove, remove.Hovered() || remove.Pressed() || remove.FocusVisible())
+	}
+	remove.OnClick(func() { v.removeSelected() })
 }
 
 func checkState(n, total int) ui.CheckState {
@@ -142,15 +147,15 @@ func (v View) ungroup(s selection) {
 	v.selected = nil
 }
 
-func (v View) moreMenu(c *ui.Context, name string, build func(*ui.Menu)) {
+func (v View) moreMenu(c *ui.Context, name string, styleItem func(ui.Element), build func(*ui.Menu)) {
 	components.ButtonBase(c.Key("more"), components.Outline, v.busy()).Size(32, 32).
 		Radius(components.TransferButtonRadius).Label(name+" 的更多操作").Tooltip("更多操作").
 		Children(func() { ui.Text(c, "⋯").FontSize(18).AccessHidden(true) }).
-		PopoverMenuButton(build, ui.PopoverMenuButtonOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd})
+		PopoverMenuButton(build, ui.PopoverMenuButtonOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd, Item: styleItem})
 }
 
 func (v View) fileMenu(c *ui.Context, row *history.Summary) {
-	v.moreMenu(c, row.File.Name, func(m *ui.Menu) {
+	v.moreMenu(c, row.File.Name, nil, func(m *ui.Menu) {
 		picked := selection{row.File.Path: *row}
 		grouped := row.Membership.GroupID != ""
 		if v.canMove(picked) {
@@ -171,8 +176,10 @@ func (v View) fileMenu(c *ui.Context, row *history.Summary) {
 	})
 }
 
-func (v View) groupMenu(c *ui.Context, group history.Group, open bool) {
-	v.moreMenu(c, group.Name, func(m *ui.Menu) {
+func (v View) groupMenu(c *ui.Context, group history.Group, members []*share.Share, open bool) {
+	// MyGo calls Item just before Content builds the label for that row.
+	var row ui.Element
+	v.moreMenu(c, group.Name, func(item ui.Element) { row = item }, func(m *ui.Menu) {
 		server := v.Server()
 		if open {
 			if m.Item("预览分组链接").Chosen() {
@@ -192,6 +199,21 @@ func (v View) groupMenu(c *ui.Context, group history.Group, open bool) {
 		m.Separator()
 		if m.Item("解散分组").Chosen() {
 			v.groupEdit = groupEdit{open: true, op: dissolveGroup, group: group}
+		}
+		const label = "删除全部"
+		remove := m.Item(label).Danger().Disabled(len(members) == 0)
+		remove.Content(func(x ui.MenuItemContent) {
+			if !x.Disabled {
+				styleRemovalAction(x.Context, row, x.Highlighted)
+			}
+			ui.Text(x.Context, label).SingleLine()
+		})
+		if remove.Chosen() {
+			picked := make(selection, len(members))
+			for _, member := range members {
+				picked[member.Path] = *v.saved[member.Path]
+			}
+			v.groupEdit = groupEdit{open: true, op: removeGroup, group: group, picked: picked}
 		}
 	})
 }

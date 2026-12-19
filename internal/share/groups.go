@@ -15,6 +15,18 @@ func GroupLinkPath(group history.Group) string {
 	return groupPrefix + group.LinkKey
 }
 
+// RemoveGroup revokes the confirmed members' links only after the store
+// has saved the removal of the group and its download history.
+func (s *Server) RemoveGroup(group history.Group, members []history.Summary) error {
+	s.historyMu.Lock()
+	defer s.historyMu.Unlock()
+	if err := s.store.RemoveGroup(group, members); err != nil {
+		return err
+	}
+	s.removeLiveFiles(members)
+	return nil
+}
+
 // GroupSharingResult keeps the original member for a targeted retry.
 type GroupSharingResult struct {
 	Member  history.Summary

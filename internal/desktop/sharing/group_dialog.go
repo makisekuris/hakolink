@@ -19,6 +19,7 @@ const (
 	moveFiles
 	renameGroup
 	dissolveGroup
+	removeGroup
 )
 
 type groupEdit struct {
@@ -45,18 +46,26 @@ func (v View) moveToGroup(picked selection) {
 	v.groupEdit = groupEdit{open: true, op: moveFiles, picked: picked}
 }
 
-func (d *groupEdit) labels() (string, string) {
+func (d *groupEdit) removesGroup() bool {
+	return d.op == dissolveGroup || d.op == removeGroup
+}
+
+func (d *groupEdit) labels() (title, action, warning string) {
 	switch d.op {
 	case createGroup:
-		return "新建分组", "创建分组"
+		return "新建分组", "创建分组", ""
 	case addToGroup:
-		return "加入文件", "确认加入"
+		return "加入文件", "确认加入", ""
 	case moveFiles:
-		return "选择目标分组", "确认移动"
+		return "选择目标分组", "确认移动", ""
 	case renameGroup:
-		return "重命名分组", "保存名称"
+		return "重命名分组", "保存名称", ""
 	case dissolveGroup:
-		return "解散分组？", "确认解散"
+		return "解散分组？", "确认解散",
+			"分组链接将永久失效。所有文件将回到未分组，单文件链接和下载记录都会保留。"
+	case removeGroup:
+		return "删除分组和全部共享记录？", "确认删除",
+			fmt.Sprintf("将从共享列表移除组内 %d 个文件并清除下载记录。分组链接和单文件链接都将失效。本机原文件会保留。", len(d.picked))
 	default:
 		panic("unknown group operation")
 	}
@@ -67,7 +76,7 @@ func (v View) groupDialog(c *ui.Context, files []share.Share) {
 	if !d.open {
 		return
 	}
-	title, action := d.labels()
+	title, action, warning := d.labels()
 	t := c.Theme()
 	dialog := ui.Modal(c.Key("group-dialog"), &d.open, func() {
 		components.DialogTitle(c, title)
@@ -103,10 +112,10 @@ func (v View) groupDialog(c *ui.Context, files []share.Share) {
 				}).Label("目标分组")
 			})
 			disabled = d.target == ""
-		case dissolveGroup:
+		case dissolveGroup, removeGroup:
 			variant = components.Destructive
 			ui.Text(c, d.group.Name).FontWeight(600).SingleLine().TruncateMiddle().Tooltip(d.group.Name)
-			ui.Text(c, "分组链接将永久失效。所有文件将回到未分组，单文件链接和下载记录都会保留。")
+			ui.Text(c, warning)
 		}
 		if d.op == addToGroup || d.op == moveFiles {
 			v.groupLinkNotice(c, files)
@@ -120,14 +129,14 @@ func (v View) groupDialog(c *ui.Context, files []share.Share) {
 				ui.Textf(c, "已选 %d 项", len(d.picked)).FontSize(13).TextColor(t.TextMuted).Grow(1).AlignSelf(ui.Center)
 			}
 			cancel := components.Button(c, "取消", components.Outline, false).OnClick(func() { v.groupEdit = groupEdit{} })
-			if d.op == dissolveGroup {
+			if d.removesGroup() {
 				cancel.AutoFocus()
 			}
 			components.Button(c, action, variant, disabled).OnClick(v.saveGroup)
 		})
 	}).Width(460).Label(title)
-	if d.op == dissolveGroup {
-		dialog.Role(ui.RoleAlertDialog)
+	if d.removesGroup() {
+		dialog.Role(ui.RoleAlertDialog).Description(d.group.Name + "。" + warning)
 	}
 	if !d.open {
 		v.groupEdit = groupEdit{}
@@ -206,6 +215,13 @@ func (v View) saveGroup() {
 		err = v.History.MoveFiles(d.picked.files(), target.ID)
 	case dissolveGroup:
 		err = v.History.DissolveGroup(target.ID)
+	case removeGroup:
+		members := d.picked.files()
+		if server := v.Server(); server != nil {
+			err = server.RemoveGroup(target, members)
+		} else {
+			err = v.History.RemoveGroup(target, members)
+		}
 	}
 	if err != nil {
 		d.issue = err.Error()
@@ -214,7 +230,7 @@ func (v View) saveGroup() {
 	if d.op != renameGroup {
 		delete(v.collapsed, target.ID)
 	}
-	if d.op != dissolveGroup {
+	if !d.removesGroup() {
 		v.revealGroup = target.ID
 	}
 	v.selected = nil

@@ -81,6 +81,9 @@ func TestOfflineGroupLifecycle(t *testing.T) {
 		t.Fatalf("empty group: %+v, %v", groups, view.Texts())
 	}
 	click("工作 的更多操作")
+	if remove, ok := view.AccessByRole(ui.RoleMenuItem, "删除全部"); !ok || !remove.Disabled {
+		t.Fatal("empty group should disable bulk removal")
+	}
 	click("重命名分组")
 	view.Key(ui.Cmd, ui.KeyA)
 	view.Type("资料")

@@ -128,7 +128,7 @@ func (s *Store) Catalog() Catalog {
 }
 
 func sameSelection(entry *fileHistory, row Summary) bool {
-	return entry.File.sameVersion(row.File) && entry.File.SharedAt.Equal(row.File.SharedAt) &&
+	return entry.File.sameVersion(row.File) && entry.File.SharedAt.Equal(row.File.SharedAt) && entry.File.Limits == row.File.Limits &&
 		entry.Link.ID == row.Link.ID && entry.Membership == row.Membership
 }
 
@@ -143,7 +143,7 @@ func (s *Store) CheckGroupMember(expected Summary) error {
 func (s *Store) validateGroupMemberLocked(expected Summary) error {
 	entry := s.files[expected.File.Path]
 	if entry == nil || expected.Membership.GroupID == "" || expected.Membership.EntryKey == "" ||
-		!sameSelection(entry, expected) || entry.File.Limits != expected.File.Limits {
+		!sameSelection(entry, expected) {
 		return ErrGroupMemberChanged
 	}
 	return nil

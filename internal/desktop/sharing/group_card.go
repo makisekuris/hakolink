@@ -149,7 +149,7 @@ func (v View) groupHeader(c *ui.Context, g history.Group, members []*share.Share
 			})
 			disabled := !running || len(members) == 0 || v.busy()
 			v.groupSharingBadge(c.Key("group-sharing"), g, members, enabled, disabled, hint)
-			v.groupMenu(c, g, open)
+			v.groupMenu(c, g, members, open)
 		})
 	})
 }
