@@ -26,7 +26,7 @@ func (v View) List(c *ui.Context, files []share.Share, blockDrops bool) {
 	zone.Children(func() {
 		hint := "启动服务后可添加文件"
 		if running {
-			hint = "将文件拖到这里"
+			hint = "将文件或文件夹拖到这里"
 		}
 		rows := v.listRows(files)
 		p.list.Key = func(i int) any { return rows[i].key() }

@@ -129,7 +129,7 @@ func TestFolderImportOpenGroupAndOptInMove(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "new.txt"), []byte("new"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	tester := folderTester(v, 600, 520)
+	tester := folderTester(v, 600, 420)
 	click := func(label string) {
 		t.Helper()
 		clickGroupControl(t, tester, label)
@@ -162,6 +162,24 @@ func TestFolderImportOpenGroupAndOptInMove(t *testing.T) {
 	}
 	if v.folder.target != g || !tester.HasText("加入后，持有分组链接的人将能下载其中 1 个文件。") {
 		t.Fatalf("wrong warning for preselected files: %v", tester.Texts())
+	}
+	// The warning reduces the scrollable space, but the checklist must stay
+	// fully visible in the same footer as the confirmation button.
+	checklist, ok := tester.AccessByRole(ui.RoleButton, "查看清单")
+	confirm, hasConfirm := tester.AccessByRole(ui.RoleButton, "确认导入")
+	heading, hasHeading := tester.AccessByRole(ui.RoleHeading, "从文件夹导入")
+	if !ok || !hasConfirm || !hasHeading || checklist.Offscreen || checklist.Bounds.X != heading.Bounds.X ||
+		checklist.Bounds.Y != confirm.Bounds.Y || checklist.Bounds.H != confirm.Bounds.H {
+		t.Fatalf("misaligned footer: checklist %v, confirm %v, heading %v", checklist.Bounds, confirm.Bounds, heading.Bounds)
+	}
+	body, ok := tester.AccessByRole(ui.RoleScroll, "")
+	if !ok || body.Offscreen {
+		t.Fatal("missing folder settings scroll area")
+	}
+	b := body.Bounds
+	tester.Scroll(b.X+b.W/2, b.Y+b.H/2, 0, 600)
+	if after, ok := tester.AccessByRole(ui.RoleButton, "查看清单"); !ok || after.Bounds != checklist.Bounds {
+		t.Fatalf("scrolling moved the checklist button from %v to %v", checklist.Bounds, after.Bounds)
 	}
 	click("查看清单")
 	click("导入 a.txt")

@@ -2,6 +2,9 @@ package components
 
 import "github.com/egoist/mygo/ui"
 
+// FormDialogWidth keeps input columns aligned across transfer dialogs.
+const FormDialogWidth = 490
+
 // FormDialog keeps the lead (such as the selected file) and actions visible
 // while the fields scroll independently.
 func FormDialog(c *ui.Context, open *bool, title string, lead, fields, actions func()) {
@@ -12,7 +15,7 @@ func FormDialog(c *ui.Context, open *bool, title string, lead, fields, actions f
 		}
 		DialogBody(c.Key("fields")).Children(fields)
 		DialogActions(c, actions)
-	}).Width(490).Label(title)
+	}).Width(FormDialogWidth).Label(title)
 }
 
 // Field keeps the input column fixed when a preview or switch precedes it.

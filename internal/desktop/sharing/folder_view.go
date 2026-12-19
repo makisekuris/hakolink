@@ -91,7 +91,7 @@ func (v View) folderDialog(c *ui.Context, files []share.Share) {
 		default:
 			v.folderConfig(c, d, files)
 		}
-	}).Width(500).Label(title)
+	}).Width(components.FormDialogWidth).Label(title)
 	if v.folder == d && !d.open {
 		switch {
 		case d.commit != nil:
@@ -132,24 +132,19 @@ func (v View) folderConfig(c *ui.Context, d *folderImport, files []share.Share) 
 		if n.newChosen > 0 {
 			limits, valid = shareLimitFields(c, &d.lifetimeHours, &d.maxRequests, "仅对每个新文件生效。", false)
 		}
-		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-			ui.Column(c).Gap(3).Grow(1).MinWidth(0).Children(func() {
-				if len(d.rows) == 0 {
-					ui.Text(c, "没有可导入的文件").FontSize(13).TextColor(t.TextMuted)
-				} else {
-					text := fmt.Sprintf("新文件 %d · 未分组 %d · 其他分组 %d", n.fresh, n.ungrouped, n.other)
-					if n.duplicate > 0 {
-						text += fmt.Sprintf(" · 本组已有 %d", n.duplicate)
-					}
-					ui.Text(c, text).FontSize(13).TextColor(t.TextMuted)
+		ui.Column(c).Gap(3).Children(func() {
+			if len(d.rows) == 0 {
+				ui.Text(c, "没有可导入的文件").FontSize(13).TextColor(t.TextMuted)
+			} else {
+				text := fmt.Sprintf("新文件 %d · 未分组 %d · 其他分组 %d", n.fresh, n.ungrouped, n.other)
+				if n.duplicate > 0 {
+					text += fmt.Sprintf(" · 本组已有 %d", n.duplicate)
 				}
-				if len(d.issues) > 0 {
-					ui.Textf(c, "已跳过 %d 个文件或目录，原因见清单", len(d.issues)).FontSize(13).TextColor(t.Danger)
-				}
-			})
-			components.Button(c, "查看清单", components.Outline, len(d.rows)+len(d.issues) == 0).OnClick(func() {
-				d.details = true
-			})
+				ui.Text(c, text).FontSize(13).TextColor(t.TextMuted)
+			}
+			if len(d.issues) > 0 {
+				ui.Textf(c, "已跳过 %d 个文件或目录，原因见清单", len(d.issues)).FontSize(13).TextColor(t.Danger)
+			}
 		})
 		if n.ungrouped+n.other > 0 {
 			ui.Text(c, "已有文件保留共享状态和限制。其他分组的文件需手动勾选才会移入。").
@@ -174,6 +169,9 @@ func (v View) folderConfig(c *ui.Context, d *folderImport, files []share.Share) 
 	}
 	components.DialogActions(c, func() {
 		if d.scan == nil {
+			components.Button(c, "查看清单", components.Outline, len(d.rows)+len(d.issues) == 0).OnClick(func() {
+				d.details = true
+			})
 			folderSelectionCount(c, n)
 		}
 		components.Button(c, "取消", components.Outline, false).OnClick(v.closeFolder)

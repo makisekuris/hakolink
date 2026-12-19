@@ -149,7 +149,7 @@ func TestRemoveSharedFileRetriesFailedSave(t *testing.T) {
 		t.Fatal(err)
 	}
 	click("确认删除")
-	if v.HasText("从列表删除文件？") || len(server.Links(file.LinkPath)) != 0 || len(store.Files()) != 0 || !v.HasText("将文件拖到这里") {
+	if v.HasText("从列表删除文件？") || len(server.Links(file.LinkPath)) != 0 || len(store.Files()) != 0 || !v.HasText("将文件或文件夹拖到这里") {
 		t.Fatalf("retry did not remove the shared row and link: %v", v.Texts())
 	}
 	if data, err := os.ReadFile(path); err != nil || string(data) != "original" {
@@ -163,7 +163,7 @@ func TestRemoveSharedFileRetriesFailedSave(t *testing.T) {
 	click("共享 " + name)
 	click(remove)
 	click("确认删除")
-	if v.HasText("从列表删除文件？") || len(store.Files()) != 0 || !v.HasText("将文件拖到这里") {
+	if v.HasText("从列表删除文件？") || len(store.Files()) != 0 || !v.HasText("将文件或文件夹拖到这里") {
 		t.Fatalf("revoked row remained in the list: %v", v.Texts())
 	}
 }

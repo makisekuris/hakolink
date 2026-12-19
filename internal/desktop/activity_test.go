@@ -126,7 +126,7 @@ func TestTransferPanelActionsAtMinimumSize(t *testing.T) {
 	panels := []struct {
 		name, action, hint, list string
 	}{
-		{"共享文件", "添加共享", "将文件拖到这里", "共享文件列表"},
+		{"共享文件", "添加共享", "将文件或文件夹拖到这里", "共享文件列表"},
 		{"接收文件", "添加接收链接", "暂无接收会话", "接收会话"},
 	}
 	palettes := []struct {
