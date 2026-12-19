@@ -68,7 +68,7 @@ func (v View) finishPublication() {
 				v.nextShareFile()
 			}
 		} else if err != nil {
-			v.Report("无法开启共享", err.Error())
+			v.Report("无法共享文件", err.Error())
 		}
 	default:
 	}

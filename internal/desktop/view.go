@@ -54,13 +54,15 @@ func (a *application) view(c *ui.Context) {
 // A native file picker or menu may finish after a service restart.
 func (a *application) currentServer() *share.Server { return a.server }
 
+func (a *application) showLinks(path, title string) {
+	a.links = linkDialog{open: true, path: path, title: title}
+}
+
 func (a *application) sharingView() sharing.View {
 	return sharing.View{
 		Panel: &a.sharing, Server: a.currentServer, History: a.history, Window: a.window,
 		Report: a.report, CopyText: a.copyText, OpenFolder: mygo.Shell.OpenPath,
-		ShowLinks: func(file share.Share) {
-			a.links = linkDialog{open: true, path: file.LinkPath, title: file.Name}
-		},
+		ShowLinks: a.showLinks,
 	}
 }
 
@@ -68,10 +70,8 @@ func (a *application) receiveView() receive.View {
 	return receive.View{
 		Panel: &a.receive, Server: a.currentServer,
 		Directory: a.settings.Directory, Downloads: a.settings.Downloads, Choosing: a.settings.Choosing,
-		OnStart: a.onReceiveStart(),
-		ShowLinks: func(path, title string) {
-			a.links = linkDialog{open: true, path: path, title: title}
-		},
+		OnStart:   a.onReceiveStart(),
+		ShowLinks: a.showLinks,
 		CloseLinks: func(path string) {
 			if a.links.path == path {
 				a.links = linkDialog{}

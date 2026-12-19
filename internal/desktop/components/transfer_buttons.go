@@ -15,6 +15,11 @@ var trashIcon = ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" fill="none" str
 	<path d="M3 6h18M9 6V3h6v3M5 6l1 14h12l1-14M10 10v6m4-6v6"/>
 </svg>`))
 
+var listChecksIcon = ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+	stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+	<path d="m2 7 2.5 2.5L9 5M13 7h9M2 17l2.5 2.5L9 15M13 17h9"/>
+</svg>`))
+
 var closeIcon = ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
 	stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
 	<path d="M6 6l12 12M18 6 6 18"/>
@@ -61,6 +66,13 @@ func ShareButton(c *ui.Context, name string, available bool, onClick func()) {
 
 func RemoveButton(c *ui.Context, name string, disabled bool) ui.Element {
 	return transferIconButton(c, trashIcon, "从列表删除 "+name, "从列表删除", Destructive, disabled)
+}
+
+func SelectionButton(c *ui.Context, selecting, disabled bool) ui.Element {
+	if selecting {
+		return transferIconButton(c, closeIcon, "取消", "取消选择", Outline, disabled)
+	}
+	return transferIconButton(c, listChecksIcon, "选择", "选择文件", Outline, disabled)
 }
 
 func CloseButton(c *ui.Context, label string) ui.Element {

@@ -18,6 +18,11 @@ type Panel struct {
 	list        ui.ListState
 	drawer      drawerState
 	removal     removeDialog
+	collapsed   map[string]bool
+	selected    selection
+	groupEdit   groupEdit
+	batch       groupBatch
+	revealGroup string
 }
 
 // View binds the panel to the current frame. Async callbacks use Server
@@ -30,11 +35,15 @@ type View struct {
 	Report     func(title, detail string)
 	CopyText   func(*ui.Context, string, string)
 	OpenFolder func(string) error
-	ShowLinks  func(share.Share)
+	ShowLinks  func(path, title string)
+
+	// Files prepares this frame's saved rows for both the list and dialogs.
+	groups []history.Group
+	saved  map[string]*history.Summary
 }
 
 func (p *Panel) busy() bool {
-	return p.picking || p.form.open || p.publication != nil
+	return p.picking || p.form.open || p.publication != nil || p.groupEdit.open || p.batch.result != nil || p.batch.open
 }
 
 // Dialogs draws the sharing overlays after the main window content.
@@ -42,6 +51,8 @@ func (v View) Dialogs(c *ui.Context, files []share.Share) {
 	v.fileDrawer(c, files)
 	v.removeFileDialog(c)
 	v.shareFormDialog(c)
+	v.groupDialog(c, files)
+	v.groupFailureDialog(c)
 }
 
 // ServerStopped invalidates work owned by the previous service session.
@@ -49,6 +60,7 @@ func (v View) Dialogs(c *ui.Context, files []share.Share) {
 // and cannot mutate the next server's form or picker state.
 func (p *Panel) ServerStopped() {
 	p.publication = nil
+	p.batch = groupBatch{}
 	p.form = shareForm{}
 	p.picking = false
 	p.list = ui.ListState{}

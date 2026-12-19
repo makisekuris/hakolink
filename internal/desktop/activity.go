@@ -6,7 +6,6 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"hakolink/internal/desktop/receive"
-	"hakolink/internal/desktop/sharing"
 	"hakolink/internal/share"
 )
 
@@ -26,7 +25,7 @@ type transferTabState struct {
 func transferTabStates(files []share.Share, inbox []share.ReceiveSession) [2]transferTabState {
 	shared, downloads := 0, 0
 	for _, f := range files {
-		if sharing.Published(f) {
+		if f.Published() {
 			shared++
 		}
 		downloads += len(f.Active)

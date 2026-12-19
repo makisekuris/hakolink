@@ -106,7 +106,7 @@ func sharingState(file share.Share) string {
 		return "未共享"
 	case file.Source.Kind == share.SourceWaiting:
 		return "等待恢复"
-	case !Published(file):
+	case !file.Published():
 		return "已暂停"
 	default:
 		return "共享中"

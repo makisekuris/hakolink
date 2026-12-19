@@ -15,7 +15,7 @@ func (v View) List(c *ui.Context, files []share.Share, blockDrops bool) {
 	p := v.Panel
 	running := v.Server() != nil
 	zone := ui.Column(c).Grow(1)
-	if running && !blockDrops && !p.busy() && !p.drawer.open && !p.removal.open {
+	if running && !blockDrops && !p.busy() && p.selected == nil && !p.drawer.open && !p.removal.open {
 		if paths := zone.DroppedFiles(); len(paths) > 0 {
 			v.sharePaths(paths)
 		}
@@ -28,13 +28,16 @@ func (v View) List(c *ui.Context, files []share.Share, blockDrops bool) {
 		if running {
 			hint = "将文件拖到这里"
 		}
-		p.list.Key = func(i int) any { return files[i].Path }
-		components.TransferList(c, &p.list, len(files), components.TransferListOptions{
+		rows := v.listRows(files)
+		p.list.Key = func(i int) any { return rows[i].key() }
+		components.TransferList(c, &p.list, len(rows), components.TransferListOptions{
 			Label: "共享文件列表", ToolbarLabel: "共享文件操作", EmptyHint: hint,
 			AddLabel: "添加共享", AddTooltip: "也可以将文件拖到共享列表",
 			AddDisabled: !running || p.busy(), OnAdd: v.chooseFiles,
+			Joined:  len(v.groups) > 0,
+			Actions: func(add func()) { v.groupActions(c, add) },
 		}, func(i int) {
-			v.file(c, files[i])
+			v.listRow(c, rows[i], i == 0)
 		})
 	})
 }
@@ -47,6 +50,7 @@ type fileLinkControl struct {
 func (v View) file(c *ui.Context, file share.Share) {
 	p := v.Panel
 	link := p.fileLinkControl(file, v.Server() != nil)
+	saved := v.saved[file.Path]
 	components.TransferCard(c, link.available || len(file.Active) > 0, func() {
 		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
 			if reason := SourceReason(file.Source); reason != "" {
@@ -60,7 +64,14 @@ func (v View) file(c *ui.Context, file share.Share) {
 				if title.Hovered() {
 					name.Underline()
 				}
-			}).OnClick(func() { p.drawer = drawerState{path: file.Path, open: true} })
+			})
+			if p.selected != nil {
+				title.Label("切换选择 " + file.Name).Disabled(saved == nil).OnClick(func() {
+					p.selected.toggle(saved)
+				})
+			} else {
+				title.OnClick(func() { p.drawer = drawerState{path: file.Path, open: true} })
+			}
 		})
 		components.SummaryRow(c).Children(func() {
 			components.SummaryStatus(c, transferfmt.ByteSize(uint64(file.Size)), "", link.status, link.available)
@@ -68,8 +79,14 @@ func (v View) file(c *ui.Context, file share.Share) {
 			fileRestrictionTags(c, file)
 		})
 	}, func() {
+		if p.selected != nil {
+			_, checked := p.selected[file.Path]
+			ui.Checkbox(c.Key("pick"), &checked, "").Label("选择 " + file.Name).Description(file.Path).
+				Padding(8).Disabled(saved == nil).OnChange(func() { p.selected.toggle(saved) })
+			return
+		}
 		components.ShareButton(c.Key("share-links"), file.Name, link.available, func() {
-			v.ShowLinks(file)
+			v.ShowLinks(file.LinkPath, file.Name)
 		})
 		switchElement := components.LinkSwitch(c.Key("share-toggle"), &link.open, link.available, link.disabled,
 			"共享 "+file.Name, link.hint)
@@ -88,6 +105,9 @@ func (v View) file(c *ui.Context, file share.Share) {
 				return server.ShareSaved(file.File)
 			})
 		})
+		if saved != nil {
+			v.fileMenu(c, saved)
+		}
 		components.RemoveButton(c.Key("remove"), file.Name, p.busy()).Description(file.Path).
 			OnClick(func() {
 				p.removal = removeDialog{open: true, name: file.Name, path: file.Path}
@@ -97,9 +117,9 @@ func (v View) file(c *ui.Context, file share.Share) {
 
 func (p *Panel) fileLinkControl(file share.Share, running bool) fileLinkControl {
 	open := hasShareLink(file)
-	sharing := Published(file)
+	sharing := file.Published()
 	checking := p.sources != nil && p.sources.checking(file.File)
-	label, hint := "未共享", "重新开启共享后，持有原链接的人可以再次下载"
+	label, hint := "未共享", "重新共享后，持有原链接的人可以再次下载"
 	if sharing {
 		label, hint = "共享中", "关闭共享，已开始的下载可以继续"
 	} else if open {
@@ -113,10 +133,10 @@ func (p *Panel) fileLinkControl(file share.Share, running bool) fileLinkControl 
 	} else if reason := SourceReason(file.Source); reason != "" {
 		hint = reason
 	} else if !running {
-		hint = "启动服务后可开启共享"
+		hint = "启动服务后可共享文件"
 	}
 	return fileLinkControl{
-		open: open, available: sharing, disabled: !running || (!open && (checking || p.busy())),
+		open: open, available: sharing, disabled: !running || p.batch.result != nil || (!open && (checking || p.busy())),
 		status: label, hint: hint,
 	}
 }

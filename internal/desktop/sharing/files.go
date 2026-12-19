@@ -8,20 +8,28 @@ import (
 	"hakolink/internal/share"
 )
 
-// Files merges live and saved rows. Rendering never checks the filesystem;
-// source checks are started at launch or in response to a volume event.
-func (v View) Files() []share.Share {
+// Files binds the group catalog to this frame's View and returns the flat
+// list for the tabs, file cards and drawer. Rendering never checks the filesystem.
+// Source checks are started at launch or in response to a volume event.
+func (v *View) Files() []share.Share {
 	p := v.Panel
 	v.finishPublication()
-	var saved []history.Summary
+	p.finishGroupSharing()
+	var catalog history.Catalog
 	if v.History != nil {
-		saved = v.History.Files()
+		catalog = v.History.Catalog()
+	}
+	v.groups = catalog.Groups
+	v.saved = make(map[string]*history.Summary, len(catalog.Files))
+	for i := range catalog.Files {
+		row := &catalog.Files[i]
+		v.saved[row.File.Path] = row
 	}
 	var live []share.Share
 	if server := v.Server(); server != nil {
 		live = server.Snapshot()
 	}
-	files := FilesByPath(saved, live)
+	files := FilesByPath(catalog.Files, live)
 	if p.sources != nil {
 		p.sources.merge(files)
 	}
@@ -30,11 +38,6 @@ func (v View) Files() []share.Share {
 
 func hasShareLink(file share.Share) bool {
 	return file.ID != "" && !file.Revoked
-}
-
-// Published reports whether a file currently accepts new downloads.
-func Published(file share.Share) bool {
-	return hasShareLink(file) && (file.Source.Kind == share.SourceOK || file.Source.Kind == share.SourceUnchecked)
 }
 
 // FilesByPath merges the saved history with live links. A path has at most one

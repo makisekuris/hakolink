@@ -49,6 +49,37 @@ func TestTransferTabsCountLiveWorkAcrossRevocation(t *testing.T) {
 	}
 }
 
+func TestCollapsedGroupsKeepActivityAndFileControls(t *testing.T) {
+	store, err := history.Open("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := history.File{Path: "/report.pdf", Name: "report.pdf"}
+	if err := store.RecordShare(file, history.Link{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.CreateGroup("项目", store.Files()); err != nil {
+		t.Fatal(err)
+	}
+	a := &application{history: store}
+	view := ui.NewTester(func(c *ui.Context) {
+		shares := a.sharingView()
+		files := shares.Files()
+		files[0].ID = "current"
+		files[0].Active = []share.Transfer{{}}
+		a.transferTabs(c, files, shares, a.receiveView())
+	}, minWindowWidth, minWindowHeight)
+	for _, expanded := range []bool{true, false, true} {
+		_, present := view.Access("查看 report.pdf 的详情")
+		if present != expanded || !view.HasText("可下载 1 · 1 个下载连接") {
+			t.Fatalf("expanded=%t, visible=%t: %v", expanded, present, view.Texts())
+		}
+		if err := view.Click("分组 项目"); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestTransferTabKeyboardAndMinimumLayout(t *testing.T) {
 	files := []share.Share{{File: history.File{Path: "/one", Name: "one"}, ID: "one", Active: []share.Transfer{{}}}}
 	a := &application{server: &share.Server{}}
