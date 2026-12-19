@@ -54,13 +54,10 @@ func TestFolderImportFlatOriginalsAndOneSave(t *testing.T) {
 			t.Fatalf("published while preparing file %d", n)
 		}
 	})
-	if err != nil || result.Imported != 3 || result.Group.Link.Enabled || s.store.Revision() != before+1 {
+	if err != nil || result.Imported != 3 || result.Group.LinkKey == "" || s.store.Revision() != before+1 {
 		t.Fatalf("group creation: %+v, %v", result, err)
 	}
-	group, err := s.SetGroupLink(result.Group.ID, true)
-	if err != nil {
-		t.Fatal(err)
-	}
+	group := result.Group
 	page := request(s, "GET", GroupLinkPath(group), nil).Body.String()
 	if strings.Count(page, "report.txt") != 2 || strings.Contains(page, root) || strings.Contains(page, "late.txt") ||
 		strings.Contains(page, "A/report.txt") || strings.Contains(page, "B/report.txt") {
@@ -101,8 +98,8 @@ func TestFolderImportKeepsAssignedLinksAndAcceptsOnlyConfirmedMoves(t *testing.T
 	if err := s.Revoke(closedLink.ID); err != nil {
 		t.Fatal(err)
 	}
-	from := openTestGroup(t, s, "From", []history.Summary{summaryForPath(t, s, active)})
-	to := openTestGroup(t, s, "To", nil)
+	from := createTestGroup(t, s, "From", []history.Summary{summaryForPath(t, s, active)})
+	to := createTestGroup(t, s, "To", nil)
 	previous := groupMemberPath(from, summaryForPath(t, s, active))
 	items := selectedFolderFiles(t, s, root)
 	if request(s, "GET", activeLink.LinkPath, nil).Code != 200 {
@@ -182,12 +179,12 @@ func TestFolderImportCancellationAndTargetChangeCannotPublish(t *testing.T) {
 	}
 	_, err = s.ImportFolder(t.Context(), g, items, history.ShareLimits{}, func(n int) {
 		if n == 1 {
-			if _, err := s.SetGroupLink(g.ID, true); err != nil {
+			if err := s.store.RenameGroup(g.ID, "Renamed"); err != nil {
 				t.Fatal(err)
 			}
 		}
 	})
 	if err == nil || len(s.store.Files()) != 0 || len(s.Snapshot()) != 0 {
-		t.Fatal("a group opened after confirmation received files")
+		t.Fatal("a group renamed after confirmation received files")
 	}
 }

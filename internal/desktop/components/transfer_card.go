@@ -5,6 +5,8 @@ import "github.com/egoist/mygo/ui"
 const (
 	transferCardRadius = 10
 	summaryHeight      = 20
+	// Align group header actions with the content inside a card's border.
+	TransferCardInset = 15
 	// Leave room for CJK fallback glyphs and the optional source icon.
 	TransferTitleHeight = 26
 )
@@ -46,10 +48,15 @@ func SummaryStatus(c *ui.Context, summary, hint, status string, active bool) {
 	})
 }
 
+func TransferActions(c *ui.Context) ui.Element {
+	return ui.Row(c).AlignItems(ui.Center).Gap(6).Shrink(0)
+}
+
 func TransferCard(c *ui.Context, showGlow bool, summary, actions, details func()) {
+	const borderWidth = 1
 	t := c.Theme()
 	border := t.Border
-	card := ui.Column(c).Gap(7).Padding(10, 14).Radius(transferCardRadius).Background(CardBackground(t))
+	card := ui.Column(c).Gap(7).Padding(10, TransferCardInset-borderWidth).Radius(transferCardRadius).Background(CardBackground(t))
 	if showGlow {
 		transferActivityGlow(card, t)
 	}
@@ -57,11 +64,11 @@ func TransferCard(c *ui.Context, showGlow bool, summary, actions, details func()
 		border = border.Mix(t.Text, .14)
 		card.Shadow(0, 1, 3, 0, ui.RGB(0, 0, 0).Alpha(.08))
 	}
-	card.Border(1, border).Children(func() {
+	card.Border(borderWidth, border).Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Gap(12).Children(func() {
 			// Center the visible text optically while keeping the controls centered.
 			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Bottom(1).Children(summary)
-			ui.Row(c).AlignItems(ui.Center).Gap(6).Shrink(0).Children(actions)
+			TransferActions(c).Children(actions)
 		})
 		if details != nil {
 			details()

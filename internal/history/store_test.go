@@ -1,6 +1,7 @@
 package history_test
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -290,53 +291,33 @@ func TestOlderDownloadDoesNotReplaceLatestFile(t *testing.T) {
 
 func TestShareLimitsAndRequestStatusAcrossRestart(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "history.json")
-	// An existing entry from before share limits were introduced.
-	const legacy = `{"/shared/example.bin":{"file":{"path":"/shared/example.bin","name":"example.bin"}}}`
-	if err := os.WriteFile(path, []byte(legacy), 0600); err != nil {
-		t.Fatal(err)
-	}
 	store := open(t, path)
-	row := store.Files()[0]
-	if row.File.Limits != (history.ShareLimits{}) || row.HasRequests {
-		t.Fatalf("legacy share = %+v", row)
-	}
-	limits := history.ShareLimits{LifetimeHours: 36, MaxRequests: 5}
-	row.File.Limits = limits
-	if err := store.RecordShare(row.File, history.Link{}); err != nil {
+	file, link := testFile(), testLink("limited")
+	file.Limits = history.ShareLimits{LifetimeHours: 36, MaxRequests: 5}
+	if err := store.RecordShare(file, link); err != nil {
 		t.Fatal(err)
 	}
-	record(t, store, row.File, connection(1, 0, 0, history.Interrupted))
-	got := open(t, path).Files()[0]
-	if got.File.Limits != limits || !got.HasRequests || got.UsedRequests != 1 || got.Completed != 0 || got.BytesSent != 0 {
+	record(t, store, file, connection(1, 0, 0, history.Interrupted))
+	store = open(t, path)
+	got := store.Files()[0]
+	if got.File.Limits != file.Limits || !got.HasRequests || got.UsedRequests != 1 || got.Completed != 0 || got.BytesSent != 0 {
 		t.Fatalf("reopened share with an interrupted request = %+v", got)
 	}
 	pending := connection(2, 0, 0, history.Interrupted)
-	id, err := store.Begin(row.File, startOf(pending))
+	id, err := store.Begin(file, startOf(pending))
 	if err != nil {
 		t.Fatal(err)
 	}
-	renewed := row.File
-	renewed.SharedAt = row.File.SharedAt.Add(time.Hour)
-	if err := store.RecordShare(renewed, history.Link{}); err != nil {
+	renewed := file
+	renewed.SharedAt = file.SharedAt.Add(time.Hour)
+	if err := store.RecordShare(renewed, link); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Finish(id, row.File, pending); err != nil {
+	if err := store.Finish(id, file, pending); err != nil {
 		t.Fatal(err)
 	}
 	if got := open(t, path).Files()[0]; got.UsedRequests != 0 || !got.HasRequests {
 		t.Fatalf("old link used a download from the new link: %+v", got)
-	}
-}
-
-func TestOpenSavedSingleUseAsOneDownload(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "history.json")
-	const saved = `{"/a":{"file":{"path":"/a","limits":{"singleUse":true,"maxRequests":5,"lifetimeHours":36}}}}`
-	if err := os.WriteFile(path, []byte(saved), 0600); err != nil {
-		t.Fatal(err)
-	}
-	limits := open(t, path).Files()[0].File.Limits
-	if !limits.SingleUse() || limits.LifetimeHours != 36 {
-		t.Fatalf("converted single-use settings = %+v", limits)
 	}
 }
 
@@ -493,7 +474,8 @@ func TestLinkPersistsLookupAndAdmission(t *testing.T) {
 }
 
 func TestSingleUseAdmissionRefundAndRevocation(t *testing.T) {
-	store := open(t, "")
+	path := filepath.Join(t.TempDir(), "history.json")
+	store := open(t, path)
 	file := testFile()
 	file.Limits.MaxRequests = 1
 	link := testLink("single-link")
@@ -510,7 +492,8 @@ func TestSingleUseAdmissionRefundAndRevocation(t *testing.T) {
 	if err := store.Finish(first, file, connection(1, 0, 0, history.Interrupted)); err != nil {
 		t.Fatal(err)
 	}
-	if got := store.Files()[0]; got.UsedRequests != 0 || got.Link != link {
+	store = open(t, path)
+	if got := store.Files()[0]; !got.File.Limits.SingleUse() || got.UsedRequests != 0 || got.Link != link {
 		t.Fatalf("single-use refund = %+v", got)
 	}
 	second, err := store.Begin(file, startOf(connection(2, 0, 0, history.Stopped)))
@@ -574,10 +557,9 @@ func TestRevokeAndRefreshSourceKeepHistory(t *testing.T) {
 	}
 }
 
-func TestLinkValidationAndLegacyRecords(t *testing.T) {
+func TestLinkValidationAndArchivedRecords(t *testing.T) {
 	store := open(t, "")
-	legacy := history.File{Path: "relative/legacy.bin"}
-	if err := store.RecordShare(legacy, history.Link{}); err != nil {
+	if err := store.RecordShare(testFile(), history.Link{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.RecordShare(testFile(), history.Link{ID: "unsafe/link", SampleSHA256: strings.Repeat("a", 64)}); err == nil {
@@ -654,27 +636,41 @@ func TestLateSingleUseCompletionDoesNotAffectReenabledLink(t *testing.T) {
 }
 
 func TestOpenRejectsMalformedPersistedLinkState(t *testing.T) {
+	file, link := testFile(), testLink("safe")
+	file.Limits.MaxRequests = 1
+	relative := file
+	relative.Path = file.Name
+	badSample := link
+	badSample.SampleSHA256 = "not-a-sha"
+	badLifetime := file
+	badLifetime.Limits.LifetimeHours = -1
 	cases := []struct {
-		name string
-		json string
+		name      string
+		file      history.File
+		link      history.Link
+		used      uint64
+		downloads []history.Download
 	}{
-		{
-			name: "relative source path",
-			json: `{"relative":{"file":{"path":"relative","size":1},"link":{"id":"safe","sampleSHA256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}}`,
-		},
-		{
-			name: "invalid sample",
-			json: `{"/absolute":{"file":{"path":"/absolute","size":1},"link":{"id":"safe","sampleSHA256":"not-a-sha"}}}`,
-		},
-		{
-			name: "count above limit",
-			json: `{"/absolute":{"file":{"path":"/absolute","limits":{"maxRequests":1}},"usedRequests":2}}`,
-		},
+		{name: "relative source path", file: relative, link: link},
+		{name: "invalid sample", file: file, link: badSample},
+		{name: "count above limit", file: file, link: link, used: 2},
+		{name: "invalid lifetime", file: badLifetime, link: link},
+		{name: "invalid download lifetime", file: file, link: link, downloads: []history.Download{{
+			ID: "request", File: badLifetime, Attempts: []history.Attempt{connection(1, 0, 100, history.Completed)},
+		}}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			entry := map[string]any{"file": tc.file, "link": tc.link, "usedRequests": tc.used, "downloads": tc.downloads}
+			data, err := json.Marshal(map[string]any{
+				"files":  map[string]any{tc.file.Path: entry},
+				"groups": map[string]history.Group{},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
 			path := filepath.Join(t.TempDir(), "history.json")
-			if err := os.WriteFile(path, []byte(tc.json), 0600); err != nil {
+			if err := os.WriteFile(path, data, 0600); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := history.Open(path); err == nil {

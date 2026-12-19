@@ -18,7 +18,8 @@ func (v View) groupSharingBadge(c *ui.Context, group history.Group, members []*s
 	case ui.CheckMixed:
 		status, variant = "部分共享", components.Warning
 	}
-	badge := components.ButtonBase(c, variant, disabled).Shrink(0).Padding(5, 7).Gap(4).Radius(5).
+	badge := components.ButtonBase(c, variant, disabled).Shrink(0).MinWidth(84).Padding(5, 7).Gap(4).
+		Radius(components.TransferButtonRadius).
 		Label("共享分组 " + group.Name).Description(status + "，" + hint).Tooltip(hint)
 	if variant == components.Secondary {
 		t := c.Theme()

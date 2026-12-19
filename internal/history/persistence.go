@@ -2,7 +2,7 @@ package history
 
 import (
 	"encoding/hex"
-	"encoding/json"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"os"
@@ -10,21 +10,9 @@ import (
 	"strings"
 )
 
-// Read saved settings that kept single-use separate from the request count.
-func (l *ShareLimits) UnmarshalJSON(data []byte) error {
-	type storedLimits ShareLimits
-	var saved struct {
-		storedLimits
-		SingleUse bool `json:"singleUse"`
-	}
-	if err := json.Unmarshal(data, &saved); err != nil {
-		return err
-	}
-	*l = ShareLimits(saved.storedLimits)
-	if saved.SingleUse {
-		l.MaxRequests = 1
-	}
-	return l.Validate()
+type historyDocument struct {
+	Files  map[string]*fileHistory `json:"files"`
+	Groups map[string]Group        `json:"groups"`
 }
 
 func validateOpaqueID(kind, id string) error {
@@ -81,8 +69,7 @@ func validateRelativePath(path string) error {
 	return nil
 }
 
-// A nonzero link must carry enough metadata to safely restore a source. Old
-// records with an empty Link remain readable even when their File is sparse.
+// A published link needs enough metadata to restore its source safely.
 func validateFileForLink(file File, link Link) error {
 	if err := file.Limits.Validate(); err != nil {
 		return err
@@ -123,10 +110,14 @@ func (s *Store) validateLinkUniqueness(path string, link Link) error {
 	return nil
 }
 
-// Open reads existing history without creating files. An empty path selects
-// an in-memory store.
+// Open reads existing history. An empty path selects an in-memory store.
 func Open(path string) (*Store, error) {
-	s := &Store{path: path, files: make(map[string]*fileHistory), active: make(map[string]reservation)}
+	s := &Store{
+		path:   path,
+		files:  make(map[string]*fileHistory),
+		groups: make(map[string]Group),
+		active: make(map[string]reservation),
+	}
 	if path == "" {
 		return s, nil
 	}
@@ -137,33 +128,14 @@ func Open(path string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	var marker struct {
-		Version json.RawMessage `json:"version"`
-	}
-	if err := json.Unmarshal(data, &marker); err != nil {
+	var document historyDocument
+	if err := json.Unmarshal(data, &document, json.RejectUnknownMembers(true)); err != nil {
 		return nil, fmt.Errorf("读取下载历史 %q 失败（%w）", path, err)
 	}
-	// A legacy path named "version" has an object as its value.
-	if len(marker.Version) == 0 || marker.Version[0] == '{' {
-		if err := json.Unmarshal(data, &s.files); err != nil {
-			return nil, fmt.Errorf("读取下载历史 %q 失败（%w）", path, err)
-		}
-	} else {
-		var document historyDocument
-		if err := json.Unmarshal(data, &document); err != nil {
-			return nil, fmt.Errorf("读取下载历史 %q 失败（%w）", path, err)
-		}
-		if document.Version != groupHistoryVersion {
-			return nil, fmt.Errorf("下载历史 %q 的版本 %d 不受支持", path, document.Version)
-		}
-		if document.Groups == nil {
-			return nil, fmt.Errorf("下载历史 %q 缺少分组列表", path)
-		}
-		s.files, s.groups = document.Files, document.Groups
+	if document.Files == nil || document.Groups == nil {
+		return nil, fmt.Errorf("下载历史 %q 缺少文件或分组列表", path)
 	}
-	if s.files == nil {
-		return nil, fmt.Errorf("下载历史 %q 缺少文件列表", path)
-	}
+	s.files, s.groups = document.Files, document.Groups
 	if err := validateGroups(s.groups); err != nil {
 		return nil, fmt.Errorf("下载历史 %q 的分组无效（%w）", path, err)
 	}
@@ -201,6 +173,9 @@ func Open(path string) (*Store, error) {
 			if d == nil || d.ID == "" || d.File.Path != key || len(d.Attempts) == 0 {
 				return nil, fmt.Errorf("下载历史 %q 包含无效连接记录 %q", path, key)
 			}
+			if err := d.File.Limits.Validate(); err != nil {
+				return nil, fmt.Errorf("下载历史 %q 的连接记录 %q 无效（%w）", path, d.ID, err)
+			}
 			for _, a := range d.Attempts {
 				entry.count(d, a)
 			}
@@ -215,20 +190,12 @@ func Open(path string) (*Store, error) {
 func (s *Store) save() error {
 	s.revision++
 	if s.path != "" {
-		s.err = writeHistory(s.path, s.files, s.groups)
+		s.err = writeHistory(s.path, historyDocument{Files: s.files, Groups: s.groups})
 	}
 	return s.err
 }
 
-const groupHistoryVersion = 2
-
-type historyDocument struct {
-	Version int                     `json:"version"`
-	Files   map[string]*fileHistory `json:"files"`
-	Groups  map[string]Group        `json:"groups"`
-}
-
-func writeHistory(path string, files map[string]*fileHistory, groups map[string]Group) (err error) {
+func writeHistory(path string, document historyDocument) (err error) {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
@@ -242,11 +209,7 @@ func writeHistory(path string, files map[string]*fileHistory, groups map[string]
 			err = errors.Join(err, os.Remove(tmp.Name()))
 		}
 	}()
-	value := any(files)
-	if groups != nil {
-		value = historyDocument{Version: groupHistoryVersion, Files: files, Groups: groups}
-	}
-	err = json.NewEncoder(tmp).Encode(value)
+	err = json.MarshalWrite(tmp, document, json.Deterministic(true))
 	if err == nil {
 		err = tmp.Sync()
 	}

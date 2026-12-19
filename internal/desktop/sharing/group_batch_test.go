@@ -49,15 +49,15 @@ func liveGroup(t *testing.T) (View, []share.Share) {
 		Report: func(title, detail string) { t.Fatalf("%s %s", title, detail) }}, files
 }
 
-func finishBatch(t *testing.T, tester *ui.Tester, p *Panel) {
+func finishSharing(t *testing.T, tester *ui.Tester, p *Panel) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
-	for p.batch.result != nil && time.Now().Before(deadline) {
+	for p.batch.result != nil || p.publication != nil {
+		if time.Now().After(deadline) {
+			t.Fatal("sharing operation did not complete")
+		}
 		tester.Frame()
 		time.Sleep(time.Millisecond)
-	}
-	if p.batch.result != nil {
-		t.Fatal("group batch did not complete")
 	}
 	tester.Frame()
 }
@@ -65,9 +65,10 @@ func finishBatch(t *testing.T, tester *ui.Tester, p *Panel) {
 func TestGroupBadgeTracksLiveRows(t *testing.T) {
 	v, files := liveGroup(t)
 	tester := formTester(v, 532, 420)
-	click := func(label string) { t.Helper(); clickGroupControl(t, tester, label); finishBatch(t, tester, v.Panel) }
+	click := func(label string) { t.Helper(); clickGroupControl(t, tester, label); finishSharing(t, tester, v.Panel) }
 	const label = "共享分组 资料"
 	themes := []*ui.Theme{components.Theme(ui.LightTheme()), components.Theme(ui.DarkTheme())}
+	var initial ui.Rect
 	checkBadge := func(status, count string, variant components.Variant) {
 		t.Helper()
 		tester.Move(0, 0)
@@ -78,17 +79,18 @@ func TestGroupBadgeTracksLiveRows(t *testing.T) {
 			if variant == components.Secondary {
 				fill = theme.SurfacePressed
 			}
-			if !ok || badge.Disabled || badge.Expanded || !badge.Focusable || !strings.HasPrefix(badge.Description, status) ||
+			if !ok || badge.Offscreen || badge.Disabled || badge.Expanded || !badge.Focusable || !strings.HasPrefix(badge.Description, status) ||
 				!tester.HasText(status) || !tester.HasText(count) || !uitest.ContainsInk(tester, badge.Bounds, fill) {
 				t.Fatalf("badge %q dark=%v: %+v, %v", status, theme.Dark, badge, tester.Texts())
 			}
-			add, found := tester.Access("加入文件到 资料")
 			more, hasMore := tester.Access("资料 的更多操作")
-			gap := add.Bounds.X - badge.Bounds.X - badge.Bounds.W
-			if !found || !hasMore || gap <= 0 || gap > 10 ||
-				badge.Bounds.Y != add.Bounds.Y || badge.Bounds.Y != more.Bounds.Y ||
-				badge.Bounds.H != add.Bounds.H || badge.Bounds.H != more.Bounds.H {
-				t.Fatalf("misaligned group actions for %q: %+v, %+v, %+v", status, badge.Bounds, add.Bounds, more.Bounds)
+			if initial.W == 0 {
+				initial = badge.Bounds
+			}
+			gap := more.Bounds.X - badge.Bounds.X - badge.Bounds.W
+			if !hasMore || badge.Bounds != initial || gap <= 0 || gap > 10 ||
+				badge.Bounds.Y != more.Bounds.Y || badge.Bounds.H != more.Bounds.H {
+				t.Fatalf("misaligned group actions for %q: %+v, %+v", status, badge.Bounds, more.Bounds)
 			}
 		}
 	}
@@ -168,7 +170,7 @@ func TestMixedGroupBadgeOpensByKeyboard(t *testing.T) {
 		t.Fatal("Space should only open the menu")
 	}
 	tester.Key(0, ui.KeyEnter)
-	finishBatch(t, tester, v.Panel)
+	finishSharing(t, tester, v.Panel)
 	row, _ := v.History.Lookup(files[0].Path)
 	if len(v.Server().Snapshot()) != 2 || !row.File.SharedAt.Equal(files[0].SharedAt) {
 		t.Fatal("opening a mixed group changed the active file or left a file closed")
@@ -178,7 +180,7 @@ func TestMixedGroupBadgeOpensByKeyboard(t *testing.T) {
 func TestGroupBadgeRetryOnlyFailedRows(t *testing.T) {
 	v, files := liveGroup(t)
 	tester := formTester(v, 532, 420)
-	click := func(label string) { t.Helper(); clickGroupControl(t, tester, label); finishBatch(t, tester, v.Panel) }
+	click := func(label string) { t.Helper(); clickGroupControl(t, tester, label); finishSharing(t, tester, v.Panel) }
 	click("共享分组 资料")
 	click("全部关闭")
 	path := files[1].Path

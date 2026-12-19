@@ -171,12 +171,19 @@ func (v View) fileMenu(c *ui.Context, row *history.Summary) {
 	})
 }
 
-func (v View) groupMenu(c *ui.Context, group history.Group) {
+func (v View) groupMenu(c *ui.Context, group history.Group, open bool) {
 	v.moreMenu(c, group.Name, func(m *ui.Menu) {
+		server := v.Server()
+		if open {
+			if m.Item("预览分组链接").Chosen() {
+				v.previewGroupLink(c, server.Links(share.GroupLinkPath(group)))
+			}
+			m.Separator()
+		}
 		if m.Item("加入文件").Chosen() {
 			v.addMembers(group)
 		}
-		if m.Item("从文件夹导入").Disabled(v.Server() == nil).Chosen() {
+		if m.Item("从文件夹导入").Disabled(server == nil).Chosen() {
 			v.chooseFolder(group)
 		}
 		if m.Item("重命名分组").Chosen() {

@@ -60,6 +60,16 @@ func (s *Server) serveGroup(w http.ResponseWriter, r *http.Request, suffix strin
 	web.ServeGroupPage(w, r, name, files)
 }
 
+// Waiting sources keep their switch on. An expired or superseded publication
+// no longer grants access, even if its saved record still says enabled.
+func (s *Server) liveGroupLocked(key string, now time.Time) (history.Group, []history.Summary) {
+	group, rows, _ := s.store.OpenGroupFiles(key)
+	rows = slices.DeleteFunc(rows, func(row history.Summary) bool {
+		return !s.downloadOpen(s.currentMemberLocked(row), now)
+	})
+	return group, rows
+}
+
 // A page visit uses metadata only. It never opens a source or reserves a send.
 func (s *Server) groupPage(key string) (string, []web.GroupFile, bool) {
 	s.mu.Lock()
@@ -67,16 +77,15 @@ func (s *Server) groupPage(key string) (string, []web.GroupFile, bool) {
 	if s.closed {
 		return "", nil, false
 	}
-	group, rows, ok := s.store.OpenGroupFiles(key)
-	if !ok {
+	group, rows := s.liveGroupLocked(key, time.Now())
+	if len(rows) == 0 {
 		return "", nil, false
 	}
 	prefix := GroupLinkPath(group) + "/files/"
 	files := make([]web.GroupFile, 0, len(rows))
-	now := time.Now()
 	for _, row := range rows {
-		f := s.currentMemberLocked(row)
-		if s.downloadOpen(f, now) && f.share.Published() {
+		f := s.byKey[row.Link.ID]
+		if f.share.Published() {
 			files = append(files, web.GroupFile{
 				Name: f.share.Name, Size: f.share.Size, Path: prefix + row.Membership.EntryKey,
 			})

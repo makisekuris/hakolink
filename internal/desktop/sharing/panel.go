@@ -6,6 +6,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"hakolink/internal/history"
+	"hakolink/internal/networkview"
 	"hakolink/internal/share"
 )
 
@@ -37,6 +38,7 @@ type View struct {
 	CopyText   func(*ui.Context, string, string)
 	OpenFolder func(string) error
 	ShowLinks  func(path, title string)
+	Visibility networkview.Visibility
 
 	// Files prepares this frame's saved rows for both the list and dialogs.
 	groups []history.Group

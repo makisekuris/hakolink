@@ -77,29 +77,27 @@ func (v View) listRow(c *ui.Context, row listRow, first bool) {
 		return
 	}
 
+	const fileInset = 8
 	shell := ui.Column(c).BorderColor(t.Border.Mix(t.TextMuted, .16)).Background(t.SurfaceHover)
 	if row.file == nil {
 		if !first {
 			shell.MarginTop(10)
 		}
-		shell.Padding(8, 10).BorderWidth(1).Radius(12)
+		shell.Padding(8, fileInset+components.TransferCardInset, 8, 10).BorderWidth(1).Radius(12)
 		if !row.last {
 			shell.BorderWidth(1, 1, 0, 1).Radius(12, 12, 0, 0)
 		}
 	} else {
-		shell.Padding(0, 8, 8, 8).BorderWidth(0, 1)
+		shell.Padding(0, fileInset, 8).BorderWidth(0, 1)
 		if row.last {
 			shell.BorderWidth(0, 1, 1, 1).Radius(0, 0, 12, 12)
 		}
 	}
-	shell.Gap(8).Children(func() {
+	shell.Children(func() {
 		if row.file == nil {
 			v.groupHeader(c, row.group, row.members)
 		} else {
 			v.file(c, *row.file)
-		}
-		if row.last && v.selected == nil {
-			v.groupLinkControls(c.Key(row.group.ID), row.group)
 		}
 	})
 }
@@ -119,6 +117,7 @@ func (v View) groupHeader(c *ui.Context, g history.Group, members []*share.Share
 	count := fmt.Sprintf("%d/%d 已共享 · %d 个可下载", enabled, len(members), available)
 	hint := "管理组内文件的共享状态"
 	running := v.Server() != nil
+	open := running && enabled > 0
 	switch {
 	case len(members) == 0:
 		count, hint = "0 个文件", "加入文件后可控制共享"
@@ -130,6 +129,8 @@ func (v View) groupHeader(c *ui.Context, g history.Group, members []*share.Share
 			count = "正在共享文件…"
 		}
 		hint = count
+	case !open:
+		hint = "共享文件后，原分组链接可再次访问"
 	}
 	ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
 		ui.Column(c).Grow(1).Basis(0).MinWidth(0).AlignItems(ui.Start).Gap(2).Children(func() {
@@ -141,11 +142,15 @@ func (v View) groupHeader(c *ui.Context, g history.Group, members []*share.Share
 			v.pickGroup(c, g, members)
 			return
 		}
-		disabled := !running || len(members) == 0 || v.busy()
-		v.groupSharingBadge(c.Key("group-sharing"), g, members, enabled, disabled, hint)
-		components.Button(c.Key("add-member"), "加入文件", components.Outline, v.busy()).
-			Label("加入文件到 " + g.Name).OnClick(func() { v.addMembers(g) })
-		v.groupMenu(c, g)
+		components.TransferActions(c).Children(func() {
+			title := g.Name + " 的分组链接"
+			components.ShareButton(c.Key("share-links"), title, open, func() {
+				v.ShowLinks(share.GroupLinkPath(g), title)
+			})
+			disabled := !running || len(members) == 0 || v.busy()
+			v.groupSharingBadge(c.Key("group-sharing"), g, members, enabled, disabled, hint)
+			v.groupMenu(c, g, open)
+		})
 	})
 }
 

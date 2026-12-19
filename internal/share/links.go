@@ -38,8 +38,8 @@ func (s *Server) linkOpen(linkPath string) bool {
 		return s.downloadOpen(file, now) && file.share.Source.Kind == SourceOK
 	}
 	if key, ok := strings.CutPrefix(linkPath, groupPrefix); ok {
-		_, open := s.store.OpenGroup(key)
-		return open
+		_, members := s.liveGroupLocked(key, now)
+		return len(members) > 0
 	}
 	return s.inbox.isOpen(s.inbox.byPath[linkPath], now)
 }

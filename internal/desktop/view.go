@@ -62,7 +62,7 @@ func (a *application) sharingView() sharing.View {
 	return sharing.View{
 		Panel: &a.sharing, Server: a.currentServer, History: a.history, Window: a.window,
 		Report: a.report, CopyText: a.copyText, OpenFolder: mygo.Shell.OpenPath,
-		ShowLinks: a.showLinks,
+		ShowLinks: a.showLinks, Visibility: a.settings.Visibility,
 	}
 }
 

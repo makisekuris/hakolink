@@ -137,6 +137,31 @@ func TestStartupPicksWritableFolderForHistoryAndPreferences(t *testing.T) {
 	}
 }
 
+func TestStartupPicksAnotherFolderForInvalidHistory(t *testing.T) {
+	dir, selected := t.TempDir(), t.TempDir()
+	path := filepath.Join(dir, "history.json")
+	const invalid = `{"files":{}}`
+	if err := os.WriteFile(path, []byte(invalid), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { mygo.App.SetPath(mygo.PathUserData, "") })
+	store, err := openDesktopData(dir, nil, func(issue error) (string, error) {
+		if issue == nil {
+			t.Fatal("expected a history error")
+		}
+		return selected, nil
+	})
+	if err != nil || store == nil {
+		t.Fatalf("open selected directory: store %v, error %v", store, err)
+	}
+	if got, err := mygo.App.Path(mygo.PathUserData); err != nil || got != selected {
+		t.Fatalf("data directory = %q, %v", got, err)
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != invalid {
+		t.Fatalf("startup changed the rejected history: %s, %v", got, err)
+	}
+}
+
 func TestCancelDataDirectoryPicker(t *testing.T) {
 	store, err := openDesktopData(t.TempDir(), os.ErrPermission, func(issue error) (string, error) {
 		if !errors.Is(issue, os.ErrPermission) {

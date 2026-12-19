@@ -16,10 +16,9 @@ type reservation struct {
 }
 
 type Store struct {
-	mu    sync.RWMutex
-	path  string
-	files map[string]*fileHistory
-	// A nil map preserves the legacy format until the first group is created.
+	mu       sync.RWMutex
+	path     string
+	files    map[string]*fileHistory
 	groups   map[string]Group
 	active   map[string]reservation
 	revision uint64
@@ -27,7 +26,7 @@ type Store struct {
 }
 
 // RecordShare stores a new share generation and resets its request allowance.
-// A zero Link keeps the record as an archived/legacy entry. A failed save
+// A zero Link keeps the record as an archived entry. A failed save
 // restores the complete previous entry.
 func (s *Store) RecordShare(file File, link Link) error {
 	return s.recordShare(file, link, nil)

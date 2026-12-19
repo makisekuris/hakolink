@@ -10,6 +10,7 @@ import (
 
 	"hakolink/internal/desktop/components"
 	"hakolink/internal/history"
+	"hakolink/internal/share"
 )
 
 func folderTester(v View, width, height int) *ui.Tester {
@@ -104,7 +105,7 @@ func TestFolderDropAndConfirmFlatSelection(t *testing.T) {
 			target = g
 		}
 	}
-	if target.ID == "" || target.Link.Enabled {
+	if target.ID == "" || len(v.Server().Links(share.GroupLinkPath(target))) != 1 {
 		t.Fatalf("new group link: %+v", target)
 	}
 	for _, name := range []string{"a.txt", "sub/a.txt"} {
@@ -115,15 +116,14 @@ func TestFolderDropAndConfirmFlatSelection(t *testing.T) {
 	}
 }
 
-func TestFolderImportOpenGroupAndOptInMove(t *testing.T) {
+func TestFolderImportOpensEmptyGroupAndOptInMove(t *testing.T) {
 	v, files := liveGroup(t)
 	g, err := v.History.CreateGroup("公开资料", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	g, err = v.Server().SetGroupLink(g.ID, true)
-	if err != nil {
-		t.Fatal(err)
+	if len(v.Server().Links(share.GroupLinkPath(g))) != 0 {
+		t.Fatal("empty group is accessible before import")
 	}
 	root := filepath.Dir(files[0].Path)
 	if err := os.WriteFile(filepath.Join(root, "new.txt"), []byte("new"), 0600); err != nil {
@@ -140,7 +140,8 @@ func TestFolderImportOpenGroupAndOptInMove(t *testing.T) {
 		t.Fatalf("add menu missing: %v", tester.Texts())
 	}
 	tester.Key(0, ui.KeyEscape)
-	click("加入文件到 公开资料")
+	click("公开资料 的更多操作")
+	click("加入文件")
 	if _, ok := tester.AccessByRole(ui.RoleButton, "从文件夹导入"); !ok {
 		t.Fatalf("add to group missing: %v", tester.Texts())
 	}
@@ -189,6 +190,9 @@ func TestFolderImportOpenGroupAndOptInMove(t *testing.T) {
 		t.Fatalf("missing notice after explicit move: %v", tester.Texts())
 	}
 	click("确认导入")
+	if len(v.Server().Links(share.GroupLinkPath(g))) != 1 {
+		t.Fatal("group is inaccessible after import")
+	}
 	moved, ok := v.History.Lookup(files[0].Path)
 	if !ok || moved.Membership.GroupID != g.ID || moved.Link.ID != files[0].ID || moved.File.Limits != files[0].Limits {
 		t.Fatalf("existing item was republished: %+v", moved)

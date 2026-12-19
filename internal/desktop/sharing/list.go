@@ -85,7 +85,7 @@ func (v View) file(c *ui.Context, file share.Share) {
 				Padding(8).Disabled(saved == nil).OnChange(func() { p.selected.toggle(saved) })
 			return
 		}
-		components.ShareButton(c.Key("share-links"), file.Name, link.available, func() {
+		components.ShareButton(c.Key("share-links"), file.Name+" 的链接", link.available, func() {
 			v.ShowLinks(file.LinkPath, file.Name)
 		})
 		switchElement := components.LinkSwitch(c.Key("share-toggle"), &link.open, link.available, link.disabled,

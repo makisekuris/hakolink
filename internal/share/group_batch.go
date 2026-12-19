@@ -27,17 +27,22 @@ type groupBatchTicket struct {
 func (s *Server) offerGroupBatch(key, entry string) (*groupBatchTicket, int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, open := s.store.OpenGroup(key); s.closed || !open {
+	if s.closed {
 		return nil, http.StatusGone
 	}
 	// Check only saved and live metadata here. The GET pins the source,
 	// verifies it and rechecks membership before spending any allowance.
 	member, ok := s.store.OpenGroupMember(key, entry)
-	if !ok {
+	f := s.currentMemberLocked(member)
+	now := time.Now()
+	if !ok || !s.downloadOpen(f, now) {
+		// A missing member can be skipped. A closed group ends the queue.
+		if _, members := s.liveGroupLocked(key, now); len(members) == 0 {
+			return nil, http.StatusGone
+		}
 		return nil, http.StatusNotFound
 	}
-	f := s.currentMemberLocked(member)
-	if !s.downloadOpen(f, time.Now()) || !f.share.Published() {
+	if !f.share.Published() {
 		return nil, http.StatusNotFound
 	}
 	if s.pendingBatch == nil {

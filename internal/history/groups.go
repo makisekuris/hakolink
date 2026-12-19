@@ -19,11 +19,12 @@ type Membership struct {
 	EntryKey string `json:"entryKey"`
 }
 
-// Group identifies a named collection independently of its members.
+// Group keeps the public page key separate from the private membership ID.
+// Access follows the member shares, even when membership changes.
 type Group struct {
-	ID   string    `json:"id"`
-	Name string    `json:"name"`
-	Link GroupLink `json:"link,omitzero"`
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	LinkKey string `json:"linkKey"`
 }
 
 // Catalog is one consistent snapshot of group metadata and file summaries.
@@ -77,15 +78,13 @@ func validateGroups(groups map[string]Group) error {
 			return fmt.Errorf("分组 %q 与 %q 使用重复名称 %q", id, previous, name)
 		}
 		names[name] = id
-		if err := validateGroupLink(group.Link); err != nil {
+		if err := validateOpaqueID("分组链接", group.LinkKey); err != nil {
 			return fmt.Errorf("分组 %q 的链接无效（%w）", id, err)
 		}
-		if key := group.Link.Key; key != "" {
-			if previous, exists := linkKeys[key]; exists {
-				return fmt.Errorf("分组 %q 与 %q 使用重复链接标识 %q", id, previous, key)
-			}
-			linkKeys[key] = id
+		if previous, exists := linkKeys[group.LinkKey]; exists {
+			return fmt.Errorf("分组 %q 与 %q 使用重复链接标识 %q", id, previous, group.LinkKey)
 		}
+		linkKeys[group.LinkKey] = id
 	}
 	return nil
 }
@@ -216,11 +215,12 @@ func (s *Store) newGroupLocked(name string) (Group, map[string]Group, error) {
 	if s.groupNameExistsLocked(name, "") {
 		return Group{}, nil, fmt.Errorf("分组名称 %q 已存在", name)
 	}
-	group := Group{ID: unusedID(s.groups), Name: name}
-	groups := maps.Clone(s.groups)
-	if groups == nil {
-		groups = make(map[string]Group)
+	keys := make(map[string]struct{}, len(s.groups))
+	for _, group := range s.groups {
+		keys[group.LinkKey] = struct{}{}
 	}
+	group := Group{ID: unusedID(s.groups), Name: name, LinkKey: unusedID(keys)}
+	groups := maps.Clone(s.groups)
 	groups[group.ID] = group
 	return group, groups, nil
 }

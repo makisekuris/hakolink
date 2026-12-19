@@ -125,7 +125,7 @@ func TestGroupBatchSameMemberConcurrentRecipients(t *testing.T) {
 func TestGroupBatchStopLeavesActiveSendAndOtherGroupsAlone(t *testing.T) {
 	s, first := newGroupLinkFixture(t, history.ShareLimits{}, []byte("first"))
 	path, direct := addFile(t, s, "other.txt", []byte("other"))
-	other := openTestGroup(t, s, "Other", []history.Summary{summaryForPath(t, s, path)})
+	other := createTestGroup(t, s, "Other", []history.Summary{summaryForPath(t, s, path)})
 	second := groupLinkFixture{path: path, direct: direct, group: other, member: summaryForPath(t, s, path)}
 	synctest.Test(t, func(t *testing.T) {
 		ctx, stop := context.WithCancel(t.Context())
@@ -154,6 +154,10 @@ func TestGroupBatchStopLeavesActiveSendAndOtherGroupsAlone(t *testing.T) {
 
 func TestGroupBatchTicketRequiresCurrentMemberAndOneClaim(t *testing.T) {
 	s, f := newGroupLinkFixture(t, history.ShareLimits{MaxRequests: 1}, []byte("one"))
+	otherPath, other := addFile(t, s, "other", []byte("other"))
+	if err := s.store.MoveFiles([]history.Summary{summaryForPath(t, s, otherPath)}, f.group.ID); err != nil {
+		t.Fatal(err)
+	}
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		_, expired := f.offer(t, s, ctx)
@@ -162,7 +166,7 @@ func TestGroupBatchTicketRequiresCurrentMemberAndOneClaim(t *testing.T) {
 		synctest.Wait()
 		for _, path := range []string{expired, file + "x", file + "&batch=bad",
 			strings.Replace(file, f.member.Membership.EntryKey, "wrong", 1),
-			strings.Replace(file, f.group.Link.Key, "wrong", 1)} {
+			strings.Replace(file, f.group.LinkKey, "wrong", 1)} {
 			if w := request(s, "GET", path, nil); w.Code != 404 {
 				t.Fatalf("invalid ticket %q returned %d", path, w.Code)
 			}
@@ -182,7 +186,7 @@ func TestGroupBatchTicketRequiresCurrentMemberAndOneClaim(t *testing.T) {
 		if w := request(s, "POST", f.controlPath(), headers); w.Code != 404 {
 			t.Fatalf("new offer for moved member = %d", w.Code)
 		}
-		if _, err := s.SetGroupLink(f.group.ID, false); err != nil {
+		if err := s.Revoke(other.ID); err != nil {
 			t.Fatal(err)
 		}
 		if w := request(s, "POST", f.controlPath(), headers); w.Code != 410 {

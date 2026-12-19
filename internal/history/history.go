@@ -9,8 +9,8 @@ import (
 
 // ShareLimits apply to each new download link. Zero means unlimited.
 type ShareLimits struct {
-	LifetimeHours int64  `json:"lifetimeHours,omitempty"`
-	MaxRequests   uint64 `json:"maxRequests,omitempty"`
+	LifetimeHours int64  `json:"lifetimeHours,omitzero"`
+	MaxRequests   uint64 `json:"maxRequests,omitzero"`
 }
 
 // A link with one download available closes on its first successful whole-file send.
@@ -35,8 +35,7 @@ type File struct {
 }
 
 // Link is the durable identity and source information for a published
-// download link.  A zero Link identifies an archived record created before
-// published links were persisted.
+// download link. A zero Link identifies an archived record.
 //
 // Link remains present after a link is revoked, expires, or exhausts its
 // allowance. Enabled controls whether the link may accept a new request;
@@ -57,7 +56,7 @@ func (f File) sameVersion(other File) bool {
 }
 
 // MatchesIdentity and MatchesSizeAndTime compare a newly opened source with
-// the metadata present in a saved record. Older entries may lack some fields.
+// the metadata present in a saved record.
 func (f File) MatchesIdentity(current File) bool {
 	return (f.Identity == "" || f.Identity == current.Identity) &&
 		(f.CreatedAt.IsZero() || f.CreatedAt.Equal(current.CreatedAt))
@@ -134,7 +133,7 @@ type fileHistory struct {
 	Link         Link        `json:"link,omitzero"`
 	Membership   Membership  `json:"membership,omitzero"`
 	Downloads    []*Download `json:"downloads,omitempty"`
-	UsedRequests uint64      `json:"usedRequests,omitempty"`
+	UsedRequests uint64      `json:"usedRequests,omitzero"`
 	completed    uint64
 	bytesSent    uint64
 }

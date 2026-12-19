@@ -106,11 +106,7 @@ func (v View) groupDialog(c *ui.Context, files []share.Share) {
 		case dissolveGroup:
 			variant = components.Destructive
 			ui.Text(c, d.group.Name).FontWeight(600).SingleLine().TruncateMiddle().Tooltip(d.group.Name)
-			message := "所有文件将回到未分组，单文件链接和下载记录都会保留。"
-			if d.group.Link.Key != "" {
-				message = "分组链接将永久失效。" + message
-			}
-			ui.Text(c, message)
+			ui.Text(c, "分组链接将永久失效。所有文件将回到未分组，单文件链接和下载记录都会保留。")
 		}
 		if d.op == addToGroup || d.op == moveFiles {
 			v.groupLinkNotice(c, files)

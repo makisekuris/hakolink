@@ -158,7 +158,7 @@ func (v View) folderConfig(c *ui.Context, d *folderImport, files []share.Share) 
 			})
 		}
 	})
-	if d.target.Link.Enabled && n.chosen > 0 && d.scan == nil {
+	if d.target.ID != "" && n.chosen > 0 && d.scan == nil {
 		visible := n.newChosen
 		for _, file := range files {
 			if n.existing[file.Path] && file.Published() {

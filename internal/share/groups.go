@@ -9,23 +9,10 @@ import (
 
 // GroupLinkPath is independent of the group's name, files and their direct keys.
 func GroupLinkPath(group history.Group) string {
-	if !group.Link.Enabled {
+	if group.LinkKey == "" {
 		return ""
 	}
-	return groupPrefix + group.Link.Key
-}
-
-// SetGroupLink changes access to the group page and its member URLs together.
-// The file switches, counters and transfer records belong to the files.
-func (s *Server) SetGroupLink(groupID string, enabled bool) (history.Group, error) {
-	s.historyMu.Lock()
-	defer s.historyMu.Unlock()
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.closed {
-		return history.Group{}, net.ErrClosed
-	}
-	return s.store.SetGroupLink(groupID, enabled, s.port, s.preferredPort)
+	return groupPrefix + group.LinkKey
 }
 
 // GroupSharingResult keeps the original member for a targeted retry.

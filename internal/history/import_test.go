@@ -31,7 +31,7 @@ func TestImportGroupAddsFreshAndMovesExistingInOneOperation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if group.ID == "" || group.Name != "Imported" || group.Link != (history.GroupLink{}) {
+	if group.ID == "" || group.Name != "Imported" || group.LinkKey == "" {
 		t.Fatalf("imported group = %+v", group)
 	}
 
@@ -88,7 +88,7 @@ func TestImportGroupRequiresCurrentTargetAndSwitch(t *testing.T) {
 	}
 
 	staleTarget := group
-	staleTarget.Link.Enabled = true
+	staleTarget.LinkKey = "stale"
 	if _, err := store.ImportGroup(staleTarget, nil, []history.Summary{current}); err == nil {
 		t.Fatal("stale target was accepted")
 	}

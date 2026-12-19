@@ -21,16 +21,16 @@ func newGroupLinkFixture(t *testing.T, limits history.ShareLimits, data []byte) 
 	t.Helper()
 	s := handlerServer(t)
 	path, direct := addLimitedFile(t, s, "group-link.bin", data, limits)
-	group := openTestGroup(t, s, "Group link", s.store.Files())
+	group := createTestGroup(t, s, "Group link", s.store.Files())
 	member := summaryForPath(t, s, path)
-	if group.Link.Key == "" || !group.Link.Enabled || member.Membership.EntryKey == "" {
+	if group.LinkKey == "" || member.Membership.EntryKey == "" {
 		t.Fatalf("opened group link fixture = group %+v, member %+v", group, member)
 	}
 	return s, groupLinkFixture{path: path, direct: direct, group: group, member: member}
 }
 
 func groupMemberPath(group history.Group, member history.Summary) string {
-	return "/g/" + group.Link.Key + "/files/" + member.Membership.EntryKey
+	return "/g/" + group.LinkKey + "/files/" + member.Membership.EntryKey
 }
 
 // Pause after the source has been verified. A change made before the initial
@@ -82,7 +82,7 @@ func TestGroupMemberAdmissionRechecksGroupAndMembership(t *testing.T) {
 			{
 				name: "close",
 				edit: func(t *testing.T, s *Server, fixture groupLinkFixture) {
-					if _, err := s.SetGroupLink(fixture.group.ID, false); err != nil {
+					if err := s.Revoke(fixture.direct.ID); err != nil {
 						t.Fatal(err)
 					}
 				},
@@ -144,7 +144,7 @@ func TestGroupMemberAdmissionRechecksHeadAndConditional(t *testing.T) {
 				r.Header.Set(key, value)
 			}
 			out := fixture.beforeAdmission(t, s, r, func() {
-				if _, err := s.SetGroupLink(fixture.group.ID, false); err != nil {
+				if err := s.Revoke(fixture.direct.ID); err != nil {
 					t.Fatal(err)
 				}
 			})
@@ -167,7 +167,7 @@ func TestAdmittedGroupMemberFinishesAfterGroupClose(t *testing.T) {
 		if busy := request(s, http.MethodGet, fixture.direct.LinkPath, nil); busy.Code != http.StatusConflict {
 			t.Fatalf("concurrent direct request = %d", busy.Code)
 		}
-		if _, err := s.SetGroupLink(fixture.group.ID, false); err != nil {
+		if err := s.Revoke(fixture.direct.ID); err != nil {
 			t.Fatal(err)
 		}
 		if row := s.Snapshot(); len(row) != 1 || row[0].Completed != 0 || row[0].UsedRequests != 0 || len(row[0].Active) != 1 {

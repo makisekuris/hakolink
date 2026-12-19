@@ -54,13 +54,13 @@ func transferIconButton(c *ui.Context, icon *ui.SVG, label, hint string, variant
 	})
 }
 
-func ShareButton(c *ui.Context, name string, available bool, onClick func()) {
+func ShareButton(c *ui.Context, linkName string, available bool, onClick func()) {
 	if !available {
 		// Keep the other actions in place as a link opens or closes.
 		ui.Box(c).Width(smallButtonHeight).Shrink(0).AccessHidden(true)
 		return
 	}
-	transferIconButton(c, shareIcon, "分享 / 复制 "+name+" 的链接", "分享 / 复制链接", Outline, false).
+	transferIconButton(c, shareIcon, "分享 / 复制 "+linkName, "分享 / 复制链接", Outline, false).
 		OnClick(onClick)
 }
 

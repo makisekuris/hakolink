@@ -99,7 +99,7 @@ func (v View) sessionCard(c *ui.Context, session share.ReceiveSession, number in
 		if live && session.Status == share.ReceiveExpired {
 			v.renewButton(c.Key("renew"), number, session.LinkPath)
 		} else {
-			components.ShareButton(c.Key("links"), name, open, func() {
+			components.ShareButton(c.Key("links"), name+" 的链接", open, func() {
 				if server == nil || server != v.Server() {
 					v.Toast("会话状态已变更，请查看当前状态")
 					return

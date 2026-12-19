@@ -7,23 +7,20 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"hakolink/internal/history"
 )
 
-func openTestGroup(t *testing.T, s *Server, name string, rows []history.Summary) history.Group {
+func createTestGroup(t *testing.T, s *Server, name string, rows []history.Summary) history.Group {
 	t.Helper()
 	group, err := s.store.CreateGroup(name, rows)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if group.Link.Enabled || GroupLinkPath(group) != "" {
-		t.Fatal("a newly created group published a link")
-	}
-	group, err = s.SetGroupLink(group.ID, true)
-	if err != nil {
-		t.Fatal(err)
+	if group.LinkKey == "" || group.LinkKey == group.ID {
+		t.Fatal("expected a separate public key")
 	}
 	return group
 }
@@ -35,7 +32,7 @@ func TestGroupPageAndMemberShareTheDirectAllowance(t *testing.T) {
 	if err := s.Revoke(hidden.ID); err != nil {
 		t.Fatal(err)
 	}
-	group := openTestGroup(t, s, "Reports", s.store.Files())
+	group := createTestGroup(t, s, "Reports", s.store.Files())
 	page := GroupLinkPath(group)
 	row := summaryForPath(t, s, path)
 	member := groupMemberPath(group, row)
@@ -80,16 +77,33 @@ func TestGroupPageAndMemberShareTheDirectAllowance(t *testing.T) {
 	if got := request(s, "GET", member, nil); got.Code != 404 || len(s.store.Downloads(path)) != 2 {
 		t.Fatal("member did not share the direct link's quota and history")
 	}
-	if empty := request(s, "GET", page, nil); empty.Code != 200 || strings.Contains(empty.Body.String(), member) ||
-		!strings.Contains(empty.Body.String(), "暂无可下载文件") || len(s.Links(page)) != 1 {
-		t.Fatal("the group page should stay open after the last file expires")
+	if empty := request(s, "GET", page, nil); empty.Code != 404 || len(s.Links(page)) != 0 {
+		t.Fatal("the group page stayed open after the last file reached its download limit")
 	}
+}
+
+func TestGroupClosesAtLastMemberDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, f := newGroupLinkFixture(t, history.ShareLimits{LifetimeHours: 1}, []byte("expires"))
+		page := GroupLinkPath(f.group)
+		if len(s.Links(page)) != 1 {
+			t.Fatal("group missing before deadline")
+		}
+		time.Sleep(time.Hour)
+		if got := request(s, "GET", page, nil); got.Code != 404 || len(s.Links(page)) != 0 {
+			t.Fatalf("expired group page = %d", got.Code)
+		}
+		if got := request(s, "POST", f.controlPath(), map[string]string{groupBatchHeader: "1"}); got.Code != 410 {
+			t.Fatalf("batch offer to expired group = %d", got.Code)
+		}
+		assertNoGroupDownload(t, s, f)
+	})
 }
 
 func TestGroupDownloadFollowsVerifiedMetadataRefresh(t *testing.T) {
 	s := handlerServer(t)
 	path, direct := addFile(t, s, "a.txt", []byte("original"))
-	group := openTestGroup(t, s, "Files", s.store.Files())
+	group := createTestGroup(t, s, "Files", s.store.Files())
 	row := summaryForPath(t, s, path)
 	// The source is still the same file. Verification updates its saved
 	// timestamp between resolving the group member and serving the bytes.
@@ -107,9 +121,12 @@ func TestGroupDownloadFollowsVerifiedMetadataRefresh(t *testing.T) {
 func TestGroupMembershipAndRoutesFollowCurrentAssignment(t *testing.T) {
 	s := handlerServer(t)
 	path, direct := addFile(t, s, "a.txt", []byte("hello"))
-	first := openTestGroup(t, s, "A", nil)
-	second := openTestGroup(t, s, "B", nil)
+	first := createTestGroup(t, s, "A", nil)
+	second := createTestGroup(t, s, "B", nil)
 	page := GroupLinkPath(first)
+	if request(s, "GET", page, nil).Code != 404 || len(s.Links(page)) != 0 {
+		t.Fatal("empty group granted access")
+	}
 	move := func(g history.Group) string {
 		t.Helper()
 		if err := s.store.MoveFiles(s.store.Files(), g.ID); err != nil {
@@ -138,7 +155,7 @@ func TestGroupMembershipAndRoutesFollowCurrentAssignment(t *testing.T) {
 		}
 	}
 	next := move(second)
-	if request(s, "GET", old, nil).Code != 404 || strings.Contains(request(s, "GET", page, nil).Body.String(), direct.Name) ||
+	if request(s, "GET", old, nil).Code != 404 || request(s, "GET", page, nil).Code != 404 || len(s.Links(page)) != 0 ||
 		!strings.Contains(request(s, "GET", GroupLinkPath(second), nil).Body.String(), next) {
 		t.Fatal("moving a member did not replace its address")
 	}
@@ -158,50 +175,44 @@ func TestGroupMembershipAndRoutesFollowCurrentAssignment(t *testing.T) {
 	}
 }
 
-func TestGroupLinkRestoresWithoutAnyActiveFile(t *testing.T) {
+func TestGroupLinkFollowsRestoredFiles(t *testing.T) {
 	target := filepath.Join(t.TempDir(), "history.json")
 	s := launchWithHistory(t, target)
 	path, direct := addFile(t, s, "notes", []byte("test"))
-	g := openTestGroup(t, s, "Notes", s.store.Files())
+	g := createTestGroup(t, s, "Notes", s.store.Files())
 	page := GroupLinkPath(g)
 	member := groupMemberPath(g, summaryForPath(t, s, path))
 	url := s.Links(page)[0].URL
+	s = restartServer(t, s, target)
+	s.inFlight.Wait()
+	if links := s.Links(page); len(links) != 1 || links[0].URL != url || request(s, "GET", member, nil).Code != 200 {
+		t.Fatalf("active group after restart: %+v", links)
+	}
 	if r := s.SetGroupSharing(g.ID, false, s.store.Files()); !r[0].Changed {
 		t.Fatal(r[0].Err)
 	}
+	checkClosed := func() {
+		t.Helper()
+		if len(s.Links(page)) > 0 || request(s, "GET", page, nil).Code != 404 ||
+			request(s, "GET", member, nil).Code != 404 || len(s.Links(direct.LinkPath)) != 0 {
+			t.Fatal("closing all files left an accessible URL")
+		}
+	}
+	checkClosed()
 	s = restartServer(t, s, target)
-	if links := s.Links(page); len(links) != 1 || links[0].URL != url || request(s, "GET", member, nil).Code != 404 {
-		t.Fatalf("empty group after restart: %+v", links)
-	}
-	if got := request(s, "GET", page, nil); got.Code != 200 || !strings.Contains(got.Body.String(), "暂无可下载文件") {
-		t.Fatal("an empty group should be accessible")
-	}
+	checkClosed()
 	if _, err := s.ShareSaved(summaryForPath(t, s, path).File); err != nil {
 		t.Fatal(err)
 	}
-	before := summaryForPath(t, s, path)
-	if _, err := s.SetGroupLink(g.ID, false); err != nil {
-		t.Fatal(err)
-	}
-	if len(s.Links(page)) > 0 || request(s, "GET", page, nil).Code != 404 || request(s, "GET", member, nil).Code != 404 ||
-		len(s.Links(direct.LinkPath)) != 1 || summaryForPath(t, s, path) != before {
-		t.Fatal("closing the group affected file access or left group URLs active")
-	}
-	s = restartServer(t, s, target)
-	s.inFlight.Wait()
-	if len(s.Links(page)) > 0 || len(s.Links(direct.LinkPath)) != 1 {
-		t.Fatal("restart changed the independent switches")
-	}
-	again, err := s.SetGroupLink(g.ID, true)
-	if err != nil || GroupLinkPath(again) != page || request(s, "GET", member, nil).Code != 200 {
-		t.Fatalf("reopening group: %+v, %v", again, err)
+	if len(s.Links(page)) != 1 || request(s, "GET", page, nil).Code != 200 || request(s, "GET", member, nil).Code != 200 {
+		t.Fatal("reopening a member did not restore the original page and member paths")
 	}
 }
 
 func TestGroupPageDoesNotProbeAndHidesWaitingSources(t *testing.T) {
 	s := handlerServer(t)
 	path, file := addFile(t, s, "drive.txt", []byte("drive"))
-	group := openTestGroup(t, s, "Drive", s.store.Files())
+	group := createTestGroup(t, s, "Drive", s.store.Files())
 	page := GroupLinkPath(group)
 	member := groupMemberPath(group, summaryForPath(t, s, path))
 	dir := filepath.Dir(path)
@@ -217,7 +228,9 @@ func TestGroupPageDoesNotProbeAndHidesWaitingSources(t *testing.T) {
 		t.Fatal("browsing should use the last checked state")
 	}
 	s.CheckSources()
-	if strings.Contains(request(s, "GET", page, nil).Body.String(), member) ||
+	waiting := request(s, "GET", page, nil)
+	if waiting.Code != 200 || !strings.Contains(waiting.Body.String(), "暂无可下载文件") ||
+		strings.Contains(waiting.Body.String(), member) || len(s.Links(page)) != 1 ||
 		request(s, "GET", member, nil).Code != 503 || !summaryForPath(t, s, path).Link.Enabled || len(s.Links(file.LinkPath)) > 0 {
 		t.Fatal("waiting member was visible or permanently revoked")
 	}

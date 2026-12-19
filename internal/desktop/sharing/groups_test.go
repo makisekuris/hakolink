@@ -129,7 +129,8 @@ func TestSelectionCreatesAndMovesExistingFiles(t *testing.T) {
 	if !view.HasText("0 个文件") || len(store.Files()) != 3 || !view.HasText("a.txt") {
 		t.Fatalf("ungroup removed rows or empty group: %+v, %v", store.Catalog(), view.Texts())
 	}
-	click("加入文件到 资料")
+	click("资料 的更多操作")
+	click("加入文件")
 	click("选取 b.txt")
 	click("确认加入")
 	if !view.HasText("b.txt") || store.Files()[1].Membership.GroupID != catalog.Groups[0].ID {
@@ -201,12 +202,11 @@ func TestGroupHeaderAtMinimumWidth(t *testing.T) {
 		view.SetDark(dark)
 		header, ok := view.Access("分组 " + name)
 		badge, hasBadge := view.AccessByRole(ui.RoleMenuButton, "共享分组 "+name)
-		add, hasAdd := view.Access("加入文件到 " + name)
 		menu, hasMenu := view.Access(name + " 的更多操作")
-		if !ok || !hasBadge || !hasAdd || !hasMenu || badge.Bounds.W <= 0 ||
-			header.Bounds.X+header.Bounds.W > badge.Bounds.X || badge.Bounds.X+badge.Bounds.W > add.Bounds.X ||
-			add.Bounds.X+add.Bounds.W > menu.Bounds.X || menu.Bounds.X+menu.Bounds.W > 532 {
-			t.Fatalf("header controls overlap: %+v %+v %+v %+v", header.Bounds, badge.Bounds, add.Bounds, menu.Bounds)
+		if !ok || !hasBadge || !hasMenu || badge.Bounds.W <= 0 ||
+			header.Bounds.X+header.Bounds.W > badge.Bounds.X || badge.Bounds.X+badge.Bounds.W > menu.Bounds.X ||
+			menu.Bounds.X+menu.Bounds.W > 532 {
+			t.Fatalf("header controls overlap: %+v %+v %+v", header.Bounds, badge.Bounds, menu.Bounds)
 		}
 	}
 	clickGroupControl(t, view, "分组 "+name)
