@@ -208,28 +208,36 @@ func (s *Store) saveGroupEditLocked(groups map[string]Group, entries []*fileHist
 	return nil
 }
 
-// CreateGroup creates a group and moves the selected files into it in one
-// persisted operation. An empty selection creates an empty group.
-func (s *Store) CreateGroup(name string, selection []Summary) (Group, error) {
+func (s *Store) newGroupLocked(name string) (Group, map[string]Group, error) {
 	name, err := normalizeGroupName(name)
 	if err != nil {
-		return Group{}, err
+		return Group{}, nil, err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.groupNameExistsLocked(name, "") {
-		return Group{}, fmt.Errorf("分组名称 %q 已存在", name)
+		return Group{}, nil, fmt.Errorf("分组名称 %q 已存在", name)
 	}
 	group := Group{ID: unusedID(s.groups), Name: name}
-	selected, err := s.selectedFilesLocked(selection, group.ID)
-	if err != nil {
-		return Group{}, err
-	}
 	groups := maps.Clone(s.groups)
 	if groups == nil {
 		groups = make(map[string]Group)
 	}
 	groups[group.ID] = group
+	return group, groups, nil
+}
+
+// CreateGroup creates a group and moves the selected files into it in one
+// persisted operation. An empty selection creates an empty group.
+func (s *Store) CreateGroup(name string, selection []Summary) (Group, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	group, groups, err := s.newGroupLocked(name)
+	if err != nil {
+		return Group{}, err
+	}
+	selected, err := s.selectedFilesLocked(selection, group.ID)
+	if err != nil {
+		return Group{}, err
+	}
 	if err := s.saveGroupEditLocked(groups, selected, group.ID); err != nil {
 		return Group{}, err
 	}
