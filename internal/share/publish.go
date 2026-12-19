@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"mime"
 	"net"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -98,31 +99,17 @@ func (s *Server) publish(path string, saved *history.File, limits history.ShareL
 		return Share{}, false, err
 	}
 	defer func() { err = errors.Join(err, file.Close()) }()
-	meta, err := sourceMetadata(file, info)
+	publication, err := s.preparePublication(file, info, saved, limits)
 	if err != nil {
 		return Share{}, false, err
 	}
-	if err := checkSavedSelection(saved, meta); err != nil {
-		return Share{}, false, err
-	}
-	meta.Limits = limits
-	volume, relative, err := locateVolume(path)
-	if err != nil {
-		return Share{}, false, err
-	}
-	digest, err := fingerprint(file, info)
-	if err != nil {
-		return Share{}, false, err
-	}
+	meta, link := publication.File, publication.Link
 
 	s.historyMu.Lock()
 	defer s.historyMu.Unlock()
 	s.mu.Lock()
 	closed, current := s.closed, s.byPath[path]
-	id := rand.Text()
-	for s.files[id] != nil || s.byKey[id] != nil {
-		id = rand.Text()
-	}
+	id := s.newDownloadID()
 	s.mu.Unlock()
 	if closed {
 		return Share{}, false, net.ErrClosed
@@ -131,14 +118,11 @@ func (s *Server) publish(path string, saved *history.File, limits history.ShareL
 		return Share{}, true, nil
 	}
 	meta.SharedAt = time.Now()
-	link := history.Link{
-		ID: id, Enabled: true, SampleSHA256: digest, VolumeID: volume, RelativePath: relative,
-		Port: s.port, PreferredPort: s.preferredPort,
-	}
+	link.ID = id
 	// The URL belongs to the item. An older transfer may still be finishing
 	// under a different in-memory generation with the same public key.
 	if old, ok := s.store.Lookup(path); ok && old.Link.ID != "" {
-		if matchesSource(old.File, meta, old.Link, digest) {
+		if matchesSource(old.File, meta, old.Link, link.SampleSHA256) {
 			link.ID = old.Link.ID
 		} else if saved != nil {
 			return Share{}, false, fmt.Errorf("%q 与上次分享的文件版本不符", path)
@@ -158,6 +142,40 @@ func (s *Server) publish(path string, saved *history.File, limits history.ShareL
 		s.revoke(current)
 	}
 	return s.addDownload(id, meta, link, 0, SourceStatus{Kind: SourceOK}), false, nil
+}
+
+// Prepare only the source information. A folder import can close each handle
+// as it goes and give every new file the same start time at commit.
+func (s *Server) preparePublication(file *os.File, info os.FileInfo, saved *history.File, limits history.ShareLimits) (history.Publication, error) {
+	meta, err := sourceMetadata(file, info)
+	if err != nil {
+		return history.Publication{}, err
+	}
+	if err := checkSavedSelection(saved, meta); err != nil {
+		return history.Publication{}, err
+	}
+	meta.Limits = limits
+	volume, relative, err := locateVolume(file.Name())
+	if err != nil {
+		return history.Publication{}, err
+	}
+	digest, err := fingerprint(file, info)
+	if err != nil {
+		return history.Publication{}, err
+	}
+	return history.Publication{File: meta, Link: history.Link{
+		Enabled: true, SampleSHA256: digest, VolumeID: volume, RelativePath: relative,
+		Port: s.port, PreferredPort: s.preferredPort,
+	}}, nil
+}
+
+// Called with s.mu held. Draining transfers still own their in-memory IDs.
+func (s *Server) newDownloadID() string {
+	id := rand.Text()
+	for s.files[id] != nil || s.byKey[id] != nil {
+		id = rand.Text()
+	}
+	return id
 }
 
 // An idle link holds no descriptor, so it does not prevent ejecting its volume.
