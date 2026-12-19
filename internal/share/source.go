@@ -45,11 +45,10 @@ func CheckSource(saved history.File) SourceStatus {
 }
 
 func compareSource(saved, current history.File) SourceStatus {
-	if (saved.Identity != "" && saved.Identity != current.Identity) ||
-		(!saved.CreatedAt.IsZero() && !saved.CreatedAt.Equal(current.CreatedAt)) {
+	if !saved.MatchesIdentity(current) {
 		return SourceStatus{Kind: SourceReplaced}
 	}
-	if saved.Size != current.Size || (!saved.ModifiedAt.IsZero() && !saved.ModifiedAt.Equal(current.ModifiedAt)) {
+	if !saved.MatchesSizeAndTime(current) {
 		return SourceStatus{Kind: SourceModified}
 	}
 	return SourceStatus{Kind: SourceOK}

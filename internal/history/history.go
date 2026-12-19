@@ -56,6 +56,17 @@ func (f File) sameVersion(other File) bool {
 		f.CreatedAt.Equal(other.CreatedAt) && f.ModifiedAt.Equal(other.ModifiedAt)
 }
 
+// MatchesIdentity and MatchesSizeAndTime compare a newly opened source with
+// the metadata present in a saved record. Older entries may lack some fields.
+func (f File) MatchesIdentity(current File) bool {
+	return (f.Identity == "" || f.Identity == current.Identity) &&
+		(f.CreatedAt.IsZero() || f.CreatedAt.Equal(current.CreatedAt))
+}
+
+func (f File) MatchesSizeAndTime(current File) bool {
+	return f.Size == current.Size && (f.ModifiedAt.IsZero() || f.ModifiedAt.Equal(current.ModifiedAt))
+}
+
 type Status string
 
 const (
@@ -111,6 +122,7 @@ func (d *Download) coversOffset(offset int64) bool {
 type Summary struct {
 	File         File
 	Link         Link
+	Membership   Membership
 	HasRequests  bool   // Includes interrupted attempts that sent zero bytes.
 	UsedRequests uint64 // Consumed from the latest link's allowance.
 	Completed    uint64
@@ -120,6 +132,7 @@ type Summary struct {
 type fileHistory struct {
 	File         File        `json:"file"`
 	Link         Link        `json:"link,omitzero"`
+	Membership   Membership  `json:"membership,omitzero"`
 	Downloads    []*Download `json:"downloads,omitempty"`
 	UsedRequests uint64      `json:"usedRequests,omitempty"`
 	completed    uint64
@@ -128,7 +141,7 @@ type fileHistory struct {
 
 func (f *fileHistory) summary() Summary {
 	return Summary{
-		File: f.File, Link: f.Link, HasRequests: len(f.Downloads) > 0,
+		File: f.File, Link: f.Link, Membership: f.Membership, HasRequests: len(f.Downloads) > 0,
 		UsedRequests: f.UsedRequests, Completed: f.completed, BytesSent: f.bytesSent,
 	}
 }

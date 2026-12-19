@@ -27,18 +27,25 @@ func (l *ShareLimits) UnmarshalJSON(data []byte) error {
 	return l.Validate()
 }
 
+func validateOpaqueID(kind, id string) error {
+	if id == "" || len(id) > 255 {
+		return fmt.Errorf("%s标识无效", kind)
+	}
+	for _, r := range id {
+		if !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') ||
+			(r >= '0' && r <= '9') || r == '-' || r == '_') {
+			return fmt.Errorf("%s标识包含不安全字符 %q", kind, r)
+		}
+	}
+	return nil
+}
+
 func validateLink(link Link) error {
 	if link == (Link{}) {
 		return nil
 	}
-	if link.ID == "" || len(link.ID) > 255 {
-		return errors.New("下载链接标识无效")
-	}
-	for _, r := range link.ID {
-		if !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') ||
-			(r >= '0' && r <= '9') || r == '-' || r == '_') {
-			return fmt.Errorf("下载链接标识包含不安全字符 %q", link.ID)
-		}
+	if err := validateOpaqueID("下载链接", link.ID); err != nil {
+		return err
 	}
 	if len(link.SampleSHA256) != 64 {
 		return errors.New("下载链接的 SHA-256 摘要无效")
@@ -130,13 +137,38 @@ func Open(path string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := json.Unmarshal(data, &s.files); err != nil {
+	var marker struct {
+		Version json.RawMessage `json:"version"`
+	}
+	if err := json.Unmarshal(data, &marker); err != nil {
 		return nil, fmt.Errorf("读取下载历史 %q 失败（%w）", path, err)
+	}
+	// A legacy path named "version" has an object as its value.
+	if len(marker.Version) == 0 || marker.Version[0] == '{' {
+		if err := json.Unmarshal(data, &s.files); err != nil {
+			return nil, fmt.Errorf("读取下载历史 %q 失败（%w）", path, err)
+		}
+	} else {
+		var document historyDocument
+		if err := json.Unmarshal(data, &document); err != nil {
+			return nil, fmt.Errorf("读取下载历史 %q 失败（%w）", path, err)
+		}
+		if document.Version != groupHistoryVersion {
+			return nil, fmt.Errorf("下载历史 %q 的版本 %d 不受支持", path, document.Version)
+		}
+		if document.Groups == nil {
+			return nil, fmt.Errorf("下载历史 %q 缺少分组列表", path)
+		}
+		s.files, s.groups = document.Files, document.Groups
 	}
 	if s.files == nil {
 		return nil, fmt.Errorf("下载历史 %q 缺少文件列表", path)
 	}
+	if err := validateGroups(s.groups); err != nil {
+		return nil, fmt.Errorf("下载历史 %q 的分组无效（%w）", path, err)
+	}
 	linkIDs := make(map[string]string)
+	entryKeys := make(map[string]string)
 	for key, entry := range s.files {
 		if entry == nil || entry.File.Path != key {
 			return nil, fmt.Errorf("下载历史 %q 包含无效文件记录 %q", path, key)
@@ -149,6 +181,15 @@ func Open(path string) (*Store, error) {
 		}
 		if entry.UsedRequests > entry.File.Limits.MaxRequests {
 			return nil, fmt.Errorf("下载历史 %q 的文件 %q 请求次数超出上限", path, key)
+		}
+		if err := validateMembership(entry.Membership, s.groups); err != nil {
+			return nil, fmt.Errorf("下载历史 %q 的文件 %q 的分组无效（%w）", path, key, err)
+		}
+		if entry.Membership.EntryKey != "" {
+			if previous, exists := entryKeys[entry.Membership.EntryKey]; exists {
+				return nil, fmt.Errorf("下载历史 %q 重复使用分组文件标识 %q（%s 和 %s）", path, entry.Membership.EntryKey, previous, key)
+			}
+			entryKeys[entry.Membership.EntryKey] = key
 		}
 		if entry.Link != (Link{}) {
 			if previous, exists := linkIDs[entry.Link.ID]; exists {
@@ -174,12 +215,20 @@ func Open(path string) (*Store, error) {
 func (s *Store) save() error {
 	s.revision++
 	if s.path != "" {
-		s.err = writeHistory(s.path, s.files)
+		s.err = writeHistory(s.path, s.files, s.groups)
 	}
 	return s.err
 }
 
-func writeHistory(path string, files map[string]*fileHistory) (err error) {
+const groupHistoryVersion = 2
+
+type historyDocument struct {
+	Version int                     `json:"version"`
+	Files   map[string]*fileHistory `json:"files"`
+	Groups  map[string]Group        `json:"groups"`
+}
+
+func writeHistory(path string, files map[string]*fileHistory, groups map[string]Group) (err error) {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
@@ -193,7 +242,11 @@ func writeHistory(path string, files map[string]*fileHistory) (err error) {
 			err = errors.Join(err, os.Remove(tmp.Name()))
 		}
 	}()
-	err = json.NewEncoder(tmp).Encode(files)
+	value := any(files)
+	if groups != nil {
+		value = historyDocument{Version: groupHistoryVersion, Files: files, Groups: groups}
+	}
+	err = json.NewEncoder(tmp).Encode(value)
 	if err == nil {
 		err = tmp.Sync()
 	}

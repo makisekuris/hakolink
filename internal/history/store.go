@@ -16,9 +16,11 @@ type reservation struct {
 }
 
 type Store struct {
-	mu       sync.RWMutex
-	path     string
-	files    map[string]*fileHistory
+	mu    sync.RWMutex
+	path  string
+	files map[string]*fileHistory
+	// A nil map preserves the legacy format until the first group is created.
+	groups   map[string]Group
 	active   map[string]reservation
 	revision uint64
 	err      error
@@ -28,6 +30,16 @@ type Store struct {
 // A zero Link keeps the record as an archived/legacy entry. A failed save
 // restores the complete previous entry.
 func (s *Store) RecordShare(file File, link Link) error {
+	return s.recordShare(file, link, nil)
+}
+
+// RecordGroupShare rechecks the group and saved source at the point where
+// replacing the previous publication would reset its allowance.
+func (s *Store) RecordGroupShare(expected Summary, file File, link Link) error {
+	return s.recordShare(file, link, &expected)
+}
+
+func (s *Store) recordShare(file File, link Link, member *Summary) error {
 	if err := validateFileForLink(file, link); err != nil {
 		return err
 	}
@@ -36,6 +48,15 @@ func (s *Store) RecordShare(file File, link Link) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if member != nil {
+		if err := s.validateGroupMemberLocked(*member); err != nil {
+			return err
+		}
+		if file.Path != member.File.Path || !member.File.MatchesIdentity(file) || !member.File.MatchesSizeAndTime(file) ||
+			!link.Enabled || (member.Link.ID != "" && link.ID != member.Link.ID) {
+			return ErrGroupMemberChanged
+		}
+	}
 	if err := s.validateLinkUniqueness(file.Path, link); err != nil {
 		return err
 	}
@@ -44,6 +65,12 @@ func (s *Store) RecordShare(file File, link Link) error {
 	if previous != nil {
 		entry.Downloads = previous.Downloads
 		entry.completed, entry.bytesSent = previous.completed, previous.bytesSent
+		// A group follows a verified re-publication of the same source. A new
+		// link ID indicates a different source selection and must be ungrouped.
+		if member != nil || (previous.Link.ID != "" && previous.Link.ID == link.ID) ||
+			(previous.Link.ID == "" && previous.File.sameVersion(file)) {
+			entry.Membership = previous.Membership
+		}
 	}
 	s.files[file.Path] = entry
 	if err := s.save(); err != nil {
@@ -65,7 +92,27 @@ func (s *Store) Revoke(file File, id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	entry := s.files[file.Path]
-	if entry == nil || !entry.File.SharedAt.Equal(file.SharedAt) || !entry.Link.Enabled || entry.Link.ID != id {
+	if entry == nil || !entry.File.SharedAt.Equal(file.SharedAt) || entry.Link.ID != id {
+		return nil
+	}
+	return s.revokeEntryLocked(entry)
+}
+
+// RevokeGroupShare disables a selected member only when its membership and
+// durable generation are still current. A disabled matching generation is
+// already in the requested state and succeeds idempotently.
+func (s *Store) RevokeGroupShare(expected Summary) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.validateGroupMemberLocked(expected); err != nil {
+		return err
+	}
+	entry := s.files[expected.File.Path]
+	return s.revokeEntryLocked(entry)
+}
+
+func (s *Store) revokeEntryLocked(entry *fileHistory) error {
+	if entry.Link.ID == "" || !entry.Link.Enabled {
 		return nil
 	}
 	entry.Link.Enabled = false
@@ -140,18 +187,27 @@ func (s *Store) Remove(path string) error {
 // Files returns the latest share for each path with totals across its connections.
 func (s *Store) Files() []Summary {
 	s.mu.RLock()
+	rows := s.filesSnapshotLocked()
+	s.mu.RUnlock()
+	sortSummaries(rows)
+	return rows
+}
+
+func (s *Store) filesSnapshotLocked() []Summary {
 	rows := make([]Summary, 0, len(s.files))
 	for _, f := range s.files {
 		rows = append(rows, f.summary())
 	}
-	s.mu.RUnlock()
+	return rows
+}
+
+func sortSummaries(rows []Summary) {
 	slices.SortFunc(rows, func(a, b Summary) int {
 		if cmp := b.File.SharedAt.Compare(a.File.SharedAt); cmp != 0 {
 			return cmp
 		}
 		return strings.Compare(a.File.Path, b.File.Path)
 	})
-	return rows
 }
 
 // Lookup returns the latest share at path without scanning the history slice.
@@ -193,6 +249,10 @@ func (s *Store) Downloads(path string) []Download {
 func (s *Store) Begin(file File, start Attempt) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.beginLocked(file, start)
+}
+
+func (s *Store) beginLocked(file File, start Attempt) (string, error) {
 	entry := s.files[file.Path]
 	var singleUse *fileHistory
 	if entry != nil && entry.File.SharedAt.Equal(file.SharedAt) && entry.File.Limits.MaxRequests > 0 {

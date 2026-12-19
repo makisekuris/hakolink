@@ -598,6 +598,10 @@ func TestRemountMovesHistoryWithoutOverwritingAnotherItem(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := record(t, store, file, connection(1, 0, 100, history.Completed))
+	if _, err := store.CreateGroup("Removable drive", store.Files()); err != nil {
+		t.Fatal(err)
+	}
+	original := store.Files()[0].Membership
 	moved := file
 	moved.Path = filepath.Join(t.TempDir(), file.Name)
 	if err := store.RecordShare(moved, testLink("other-link")); err != nil {
@@ -614,6 +618,9 @@ func TestRemountMovesHistoryWithoutOverwritingAnotherItem(t *testing.T) {
 	}
 	reopened := open(t, path)
 	row, ok := reopened.Lookup(moved.Path)
+	if row.Membership != original {
+		t.Fatalf("remount changed membership from %+v to %+v", original, row.Membership)
+	}
 	if !ok || len(reopened.Files()) != 1 || row.Link != link || !row.File.SharedAt.Equal(file.SharedAt) || row.UsedRequests != 1 {
 		t.Fatalf("moved share: %+v", row)
 	}
