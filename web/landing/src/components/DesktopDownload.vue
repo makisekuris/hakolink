@@ -5,22 +5,52 @@ import appLight from '../../../../assets/App/Desktop/HakoLink-App-Light-Desktop-
 import appDark from '../../../../assets/App/Desktop/HakoLink-App-Dark-Desktop-256.png'
 import { detectDesktop, type DesktopMatch } from '@/lib/detectDesktop'
 import {
-  downloadUrl,
+  downloadManifest,
+  parseRelease,
   platforms,
   publishedTag,
   releases,
   type Architecture,
   type PlatformId,
+  type ReleaseManifest,
 } from '@/lib/releases'
 
 const desktop = shallowRef<DesktopMatch>()
+const staticVersion = import.meta.env.VITE_RELEASE_TAG || publishedTag
+
+type DisplayRelease = Pick<ReleaseManifest, 'version' | 'prerelease' | 'downloads'>
+
+const release = shallowRef<DisplayRelease>({
+  version: staticVersion,
+  prerelease: staticVersion.includes('-'),
+  downloads: downloadManifest(staticVersion),
+})
+
+async function refreshRelease() {
+  try {
+    const response = await fetch('./release.json', { cache: 'no-cache' })
+    if (!response.ok) throw new Error(`release.json returned HTTP ${response.status}`)
+    const manifest: unknown = await response.json()
+    release.value = parseRelease(manifest)
+  } catch (error) {
+    console.warn(
+      'Using the downloads from the last build because the release update failed.',
+      error,
+    )
+  }
+}
 
 onMounted(async () => {
+  void refreshRelease()
   desktop.value = await detectDesktop(navigator)
 })
 
 function isRecommended(platform: PlatformId, arch: Architecture) {
   return desktop.value?.platform === platform && desktop.value.arch === arch
+}
+
+function releaseDownload(platform: PlatformId, arch: Architecture) {
+  return release.value.downloads[`${platform}-${arch}`]
 }
 </script>
 
@@ -32,7 +62,7 @@ function isRecommended(platform: PlatformId, arch: Architecture) {
         <img :src="appDark" class="in-dark" width="76" height="76" alt="" loading="lazy" />
         <h2 id="download-title" class="section-title">下载 HakoLink</h2>
         <div class="release-info">
-          <span>{{ publishedTag }}{{ publishedTag.includes('-') ? ' 预览版' : '' }}</span>
+          <span>{{ release.version }}{{ release.prerelease ? ' 预览版' : '' }}</span>
           <a :href="releases" class="text-link"> 所有版本 <ArrowUpRight aria-hidden="true" /> </a>
         </div>
       </div>
@@ -54,7 +84,7 @@ function isRecommended(platform: PlatformId, arch: Architecture) {
           <a
             v-for="[chip, arch] in platform.builds"
             :key="arch"
-            :href="downloadUrl(platform.id, arch)"
+            :href="releaseDownload(platform.id, arch)"
             :aria-label="`下载 ${platform.name} ${chip} 版`"
             :aria-describedby="isRecommended(platform.id, arch) ? 'recommended-build' : undefined"
           >

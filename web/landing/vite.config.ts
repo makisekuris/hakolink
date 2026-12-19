@@ -8,6 +8,7 @@ const root = path.dirname(fileURLToPath(import.meta.url))
 
 export default defineConfig({
   root,
+  base: './',
   server: {
     fs: {
       allow: [

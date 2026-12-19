@@ -7,6 +7,8 @@ import './style.css'
 export const createApp = ViteSSG(
   App,
   {
+    // The same single-page build can be served at / or under a project path.
+    base: import.meta.env.SSR ? '/' : new URL('.', window.location.href).pathname,
     routes: [{ path: '/', component: LandingPage }],
   },
   ({ head }) => {

@@ -1,0 +1,136 @@
+name: Pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - web/landing/**
+      - assets/Web/**
+      - assets/App/Desktop/**
+      - .github/workflows/pages.yml
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+jobs:
+  site:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name != 'workflow_run' ||
+        (github.event.workflow_run.conclusion == 'success' &&
+         github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      artifact: ${{ steps.source.outputs.artifact }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: web/landing
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      # A queued release can supersede a pending push. In that case build the new page too.
+      - name: Identify the homepage sources
+        id: source
+        env:
+          SOURCE: ${{ hashFiles('web/landing/**', 'assets/Web/**', 'assets/App/Desktop/**', '.github/workflows/pages.yml') }}
+        run: |
+          test -n "$SOURCE"
+          echo "artifact=github-pages-$SOURCE" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Verify published desktop packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
+            jq 'add' | node scripts/release.ts > "$RUNNER_TEMP/release.json"
+
+      - name: Find the last successful Pages deployment
+        id: previous
+        if: github.event_name == 'workflow_run'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT: ${{ steps.source.outputs.artifact }}
+        run: |
+          api="repos/$GITHUB_REPOSITORY/actions"
+          run_id=$(gh api "$api/workflows/pages.yml/runs?branch=main&status=success&per_page=1" \
+            --jq '.workflow_runs[0].id // empty')
+          if [[ -n "$run_id" ]]; then
+            available=$(gh api "$api/runs/$run_id/artifacts" |
+              jq --arg name "$ARTIFACT" 'any(.artifacts[]; .name == $name and .expired == false)')
+            if [[ "$available" == true ]]; then
+              echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+          echo "::notice::No matching Pages site is available. Building the homepage from main."
+      - name: Download the deployed site
+        if: steps.previous.outputs.run_id != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.1
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.previous.outputs.run_id }}
+          name: ${{ steps.source.outputs.artifact }}
+          path: ${{ runner.temp }}/previous
+      - name: Restore static files
+        if: steps.previous.outputs.run_id != ''
+        run: |
+          mkdir dist
+          tar -xf "$RUNNER_TEMP/previous/artifact.tar" -C dist
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: steps.previous.outputs.run_id == ''
+        with:
+          package_json_file: web/landing/package.json
+      - name: Check and build the homepage
+        if: steps.previous.outputs.run_id == ''
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm typecheck
+          pnpm lint
+          pnpm format:check
+          pnpm test
+          VITE_RELEASE_TAG="$(jq -er '.version' "$RUNNER_TEMP/release.json")" pnpm build
+
+      - name: Include the verified release in the site
+        run: |
+          test -s dist/index.html
+          test -d dist/assets
+          cp "$RUNNER_TEMP/release.json" dist/release.json
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          name: ${{ steps.source.outputs.artifact }}
+          path: web/landing/dist
+          retention-days: 90
+
+  deploy:
+    needs: site
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        with:
+          artifact_name: ${{ needs.site.outputs.artifact }}
