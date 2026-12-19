@@ -26,17 +26,17 @@ type Server struct {
 
 	// Order publishing, removal and HTTP history writes across the store and
 	// the live links. Take historyMu before mu. Body writes only need mu.
-	historyMu sync.Mutex
-	mu        sync.Mutex
-	files     map[string]*sharedFile // All generations, including those still draining.
-	byKey     map[string]*sharedFile // Only the current publication for each URL.
-	byPath    map[string]*sharedFile // Published links, including temporarily unavailable sources.
-	batch     *groupBatchSlot        // One batch file across all groups and listeners.
-	inbox     inbox
-	closed    bool
-	inFlight  sync.WaitGroup
-	closeOnce sync.Once
-	closeErr  error
+	historyMu    sync.Mutex
+	mu           sync.Mutex
+	files        map[string]*sharedFile       // All generations, including those still draining.
+	byKey        map[string]*sharedFile       // Only the current publication for each URL.
+	byPath       map[string]*sharedFile       // Published links, including temporarily unavailable sources.
+	pendingBatch map[string]*groupBatchTicket // Unclaimed tickets, keyed by random token.
+	inbox        inbox
+	closed       bool
+	inFlight     sync.WaitGroup
+	closeOnce    sync.Once
+	closeErr     error
 }
 
 // Start reuses a published port when possible and verifies saved downloads

@@ -9,7 +9,7 @@ const script = ["./size.js", "./group.js"]
 
 // Drive the real script through its controls. Download links and control
 // responses are separate, just as they are in a browser.
-function page(schedule = setTimeout) {
+function page() {
   const requests = [];
   const downloads = [];
   function element() {
@@ -51,9 +51,9 @@ function page(schedule = setTimeout) {
   async function fetch(url, options) {
     const response = Promise.withResolvers();
     const result = Promise.withResolvers();
-    const reply = (code = 200, headers = {}) => response.resolve({
+    const reply = (code = 200) => response.resolve({
       status: code, text: () => result.promise,
-      headers: new Headers({ "HakoLink-Batch": "ticket-" + url.pathname.split("/").pop(), ...headers }),
+      headers: new Headers({ "HakoLink-Batch": "ticket-" + url.pathname.split("/").pop() }),
     });
     requests.push({ url, options, reply, finish: result.resolve });
     options.signal.addEventListener("abort", () => {
@@ -62,7 +62,7 @@ function page(schedule = setTimeout) {
     });
     return response.promise;
   }
-  runInNewContext(script, { document, fetch, URL, AbortController, setTimeout: schedule, clearTimeout, console });
+  runInNewContext(script, { document, fetch, URL, AbortController, console });
   return { select, all, start, summary, status, requests, downloads, boxes: files.map(row => row.querySelector("input")) };
 }
 
@@ -114,26 +114,6 @@ test("only chosen members are requested, in page order, one send at a time", asy
   assert.match(status.textContent, /已发送 2/);
 });
 
-test("a busy sender delays only the control request for the current file", async () => {
-  let timer;
-  const { start, requests, downloads } = page((resolve, delay) => { timer = { resolve, delay }; });
-  start.click();
-  requests[0].reply(429, { "Retry-After": "2" });
-  await setImmediate();
-  assert.equal(timer.delay, 2000);
-  assert.equal(requests.length, 1);
-  assert.equal(downloads.length, 0);
-  timer.resolve();
-  await setImmediate();
-  assert.equal(requests[1].url.href, requests[0].url.href);
-  requests[1].reply();
-  await setImmediate();
-  assert.deepEqual(downloads.map(url => url.pathname), ["/g/key/files/first"]);
-  start.click();
-  await setImmediate();
-  assert.equal(requests.length, 2);
-});
-
 test("all skips missing members and failed sends without retrying the file", async () => {
   const { start, downloads, requests, status } = page();
   start.click();
@@ -166,8 +146,8 @@ test("blocked and closed queues stop, with individual links available again", as
   }
 });
 
-test("stop cancels pending actions before a ticket, while busy, or after a native download", async () => {
-  for (const code of [null, 429, 200]) {
+test("stop cancels pending actions before a ticket or after a native download", async () => {
+  for (const code of [null, 200]) {
     const { start, requests, downloads, status } = page();
     start.click();
     if (code) requests[0].reply(code);
@@ -179,4 +159,48 @@ test("stop cancels pending actions before a ticket, while busy, or after a nativ
     assert.equal(downloads.length, code === 200 ? 1 : 0);
     assert.match(status.textContent, /已停止后续/);
   }
+});
+
+test("independent pages can batch the same group concurrently", async () => {
+  const first = page();
+  const second = page();
+  first.start.click();
+  second.start.click();
+  assert.equal(first.requests.length, 1);
+  assert.equal(second.requests.length, 1);
+  assert.equal(first.requests[0].url.href, second.requests[0].url.href);
+
+  first.requests[0].reply();
+  second.requests[0].reply();
+  await setImmediate();
+  assert.deepEqual(first.downloads.map(url => url.pathname), ["/g/key/files/first"]);
+  assert.deepEqual(second.downloads.map(url => url.pathname), ["/g/key/files/first"]);
+  assert.equal(first.requests.length, 1);
+  assert.equal(second.requests.length, 1);
+
+  first.requests[0].finish("sent");
+  await setImmediate();
+  assert.equal(first.requests.length, 2);
+  assert.equal(second.requests.length, 1);
+  second.requests[0].finish("sent");
+  await setImmediate();
+  assert.equal(second.requests.length, 2);
+
+  first.start.click();
+  await setImmediate();
+  assert.equal(first.requests[1].options.signal.aborted, true);
+  assert.equal(second.requests[1].options.signal.aborted, false);
+
+  second.requests[1].reply();
+  await setImmediate();
+  second.requests[1].finish("sent");
+  await setImmediate();
+  assert.equal(second.requests.length, 3);
+  assert.equal(second.requests[2].url.pathname, "/g/key/batch/third");
+  second.requests[2].reply();
+  await setImmediate();
+  second.requests[2].finish("sent");
+  await setImmediate();
+  assert.match(second.status.textContent, /已发送 3/);
+  assert.equal(first.requests.length, 2);
 });

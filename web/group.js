@@ -64,36 +64,16 @@ function toggleSelection() {
   else select.focus();
 }
 
-function waitForSlot(seconds, signal) {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
-      signal.removeEventListener("abort", cancel);
-      resolve();
-    }, seconds * 1000);
-    function cancel() {
-      clearTimeout(timer);
-      reject(signal.reason);
-    }
-    signal.addEventListener("abort", cancel, { once: true });
-  });
-}
-
 // The POST carries only the ticket and the sender's final status. The browser
 // handles the original file separately, including the filename and save dialog.
 async function downloadOriginal(row, signal) {
   const file = new URL(row.link.href);
   const control = new URL("../batch/" + file.pathname.split("/").pop(), file);
-  let response;
-  for (;;) {
-    signal.throwIfAborted();
-    response = await fetch(control, {
-      method: "POST", headers: { "HakoLink-Batch": "1" }, cache: "no-store", signal,
-    });
-    signal.throwIfAborted();
-    if (response.status !== 429) break;
-    mark(row, "等待分享端空闲");
-    await waitForSlot(Number(response.headers.get("Retry-After")) || 1, signal);
-  }
+  signal.throwIfAborted();
+  const response = await fetch(control, {
+    method: "POST", headers: { "HakoLink-Batch": "1" }, cache: "no-store", signal,
+  });
+  signal.throwIfAborted();
   if (response.status === 410) return "closed";
   if (response.status === 404) return "failed";
   const ticket = response.headers.get("HakoLink-Batch");

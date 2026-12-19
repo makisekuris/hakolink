@@ -83,8 +83,47 @@ func (f groupLinkFixture) offer(t *testing.T, s *Server, ctx context.Context) (*
 	return w, groupMemberPath(f.group, f.member) + "?batch=" + token
 }
 
-func TestGroupBatchSerializesAcrossGroupsAndStopsOnlyPendingFiles(t *testing.T) {
-	s, first := newGroupLinkFixture(t, history.ShareLimits{MaxRequests: 2}, []byte("first"))
+func TestGroupBatchSameMemberConcurrentRecipients(t *testing.T) {
+	s, f := newGroupLinkFixture(t, history.ShareLimits{MaxRequests: 2}, []byte("shared"))
+	synctest.Test(t, func(t *testing.T) {
+		// Even clients behind one address can prepare the same member at once.
+		left, a := f.offer(t, s, t.Context())
+		right, b := f.offer(t, s, t.Context())
+		if a == b {
+			t.Fatal("both recipients got the same ticket")
+		}
+		assertNoGroupDownload(t, s, f)
+		if live := s.files[f.direct.ID]; live.file != nil || live.refs != 1 {
+			t.Fatal("offering tickets opened the source")
+		}
+
+		first, second := httptest.NewRecorder(), httptest.NewRecorder()
+		s.serveHTTP(pausedDownloadHeaders{ResponseWriter: first, pause: func() {
+			if got := request(s, "GET", a, nil); got.Code != http.StatusNotFound {
+				t.Fatalf("duplicate claim = %d", got.Code)
+			}
+			s.serveHTTP(pausedDownloadHeaders{ResponseWriter: second, pause: func() {
+				if rows := s.Snapshot(); len(rows) != 1 || len(rows[0].Active) != 2 {
+					t.Fatalf("expected two overlapping sends: %+v", rows)
+				}
+			}}, httptest.NewRequest("GET", b, nil))
+			synctest.Wait()
+			if strings.TrimSpace(right.Body.String()) != "sent" || strings.TrimSpace(left.Body.String()) != "" {
+				t.Fatalf("finishing B affected A: A %q, B %q", left.Body, right.Body)
+			}
+		}}, httptest.NewRequest("GET", a, nil))
+		synctest.Wait()
+		if first.Body.String() != "shared" || second.Body.String() != "shared" || strings.TrimSpace(left.Body.String()) != "sent" {
+			t.Fatalf("incomplete sends: %q %q control %q", first.Body, second.Body, left.Body)
+		}
+		if row := summaryForPath(t, s, f.path); row.UsedRequests != 2 || row.Completed != 2 || row.Link.Enabled {
+			t.Fatalf("wrong file accounting: %+v", row)
+		}
+	})
+}
+
+func TestGroupBatchStopLeavesActiveSendAndOtherGroupsAlone(t *testing.T) {
+	s, first := newGroupLinkFixture(t, history.ShareLimits{}, []byte("first"))
 	path, direct := addFile(t, s, "other.txt", []byte("other"))
 	other := openTestGroup(t, s, "Other", []history.Summary{summaryForPath(t, s, path)})
 	second := groupLinkFixture{path: path, direct: direct, group: other, member: summaryForPath(t, s, path)}
@@ -92,41 +131,23 @@ func TestGroupBatchSerializesAcrossGroupsAndStopsOnlyPendingFiles(t *testing.T) 
 		ctx, stop := context.WithCancel(t.Context())
 		defer stop()
 		_, file := first.offer(t, s, ctx)
-		assertNoGroupDownload(t, s, first)
-		if f := s.files[first.direct.ID]; f.file != nil || f.refs != 1 {
-			t.Fatal("batch offer opened the source")
-		}
-		checkBusy := func() {
-			t.Helper()
-			w := request(s, "POST", second.controlPath(), map[string]string{groupBatchHeader: "1"})
-			if w.Code != 429 || w.Header().Get("Retry-After") == "" || w.Header().Get(groupBatchHeader) != "" {
-				t.Fatalf("concurrent offer: %d %v", w.Code, w.Header())
-			}
-		}
-		checkBusy()
-		assertNoGroupDownload(t, s, second)
-		// Stopping a queue during the download must leave it in possession
-		// of the slot until the file and its accounting have finished.
 		out := httptest.NewRecorder()
 		s.serveHTTP(pausedDownloadHeaders{ResponseWriter: out, pause: func() {
+			control, next := second.offer(t, s, t.Context())
 			stop()
 			synctest.Wait()
-			checkBusy()
-			if got := request(s, "GET", file, nil); got.Code != 404 {
-				t.Fatalf("duplicate claim = %d", got.Code)
-			}
+			assertNoGroupDownload(t, s, second)
 			if got := request(s, "GET", direct.LinkPath, nil); got.Body.String() != "other" {
 				t.Fatalf("direct link blocked by batch: %d", got.Code)
+			}
+			got := request(s, "GET", next, nil)
+			synctest.Wait()
+			if got.Body.String() != "other" || strings.TrimSpace(control.Body.String()) != "sent" {
+				t.Fatalf("second group: %d, control %q", got.Code, control.Body)
 			}
 		}}, httptest.NewRequest("GET", file, nil))
 		if out.Code != 200 || out.Body.String() != "first" || len(s.store.Downloads(first.path)) != 1 {
 			t.Fatal("stopping the queue interrupted the active send")
-		}
-		control, next := second.offer(t, s, t.Context())
-		got := request(s, "GET", next, nil)
-		synctest.Wait()
-		if got.Body.String() != "other" || strings.TrimSpace(control.Body.String()) != "sent" {
-			t.Fatalf("second group: %d, control %q", got.Code, control.Body)
 		}
 	})
 }
@@ -136,9 +157,9 @@ func TestGroupBatchTicketRequiresCurrentMemberAndOneClaim(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		_, expired := f.offer(t, s, ctx)
+		control, file := f.offer(t, s, t.Context())
 		cancel()
 		synctest.Wait()
-		control, file := f.offer(t, s, t.Context())
 		for _, path := range []string{expired, file + "x", file + "&batch=bad",
 			strings.Replace(file, f.member.Membership.EntryKey, "wrong", 1),
 			strings.Replace(file, f.group.Link.Key, "wrong", 1)} {

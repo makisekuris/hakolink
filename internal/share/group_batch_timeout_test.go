@@ -35,8 +35,15 @@ func TestGroupBatchTimeoutOnlyAppliesBeforeDownloadStarts(t *testing.T) {
 		out := httptest.NewRecorder()
 		slow := pausedDownloadHeaders{ResponseWriter: out, pause: func() {
 			time.Sleep(3 * groupBatchStartTimeout)
-			if busy := request(s, http.MethodPost, controlPath, headers); busy.Code != http.StatusTooManyRequests {
-				t.Fatalf("slow download lost its slot: %d", busy.Code)
+			// A second page can request a ticket, but it cannot take the
+			// single-use allowance while the first GET is still in progress.
+			other, file := fixture.offer(t, s, t.Context())
+			if busy := request(s, http.MethodGet, file, nil); busy.Code != http.StatusConflict {
+				t.Fatalf("single-use conflict = %d", busy.Code)
+			}
+			synctest.Wait()
+			if strings.TrimSpace(other.Body.String()) != "failed" || strings.TrimSpace(control.Body.String()) != "" {
+				t.Fatalf("wrong recipient notified: first %q, second %q", control.Body, other.Body)
 			}
 		}}
 		s.serveHTTP(slow, httptest.NewRequest(http.MethodGet, next, nil))
@@ -46,6 +53,28 @@ func TestGroupBatchTimeoutOnlyAppliesBeforeDownloadStarts(t *testing.T) {
 		}
 		if after := summaryForPath(t, s, fixture.path); after.UsedRequests != 1 || after.Completed != 1 {
 			t.Fatalf("single-use accounting: %+v", after)
+		}
+	})
+}
+
+func TestGroupBatchTimeoutWithdrawsOnlyItsOwnTicket(t *testing.T) {
+	s, f := newGroupLinkFixture(t, history.ShareLimits{}, []byte("ok"))
+	synctest.Test(t, func(t *testing.T) {
+		first, expired := f.offer(t, s, t.Context())
+		time.Sleep(groupBatchStartTimeout / 2)
+		second, ready := f.offer(t, s, t.Context())
+		time.Sleep(groupBatchStartTimeout / 2)
+		synctest.Wait()
+		if strings.TrimSpace(first.Body.String()) != "blocked" || strings.TrimSpace(second.Body.String()) != "" {
+			t.Fatalf("unexpected timeout: first %q, second %q", first.Body, second.Body)
+		}
+		if got := request(s, "GET", expired, nil); got.Code != http.StatusNotFound {
+			t.Fatalf("expired ticket accepted: %d", got.Code)
+		}
+		got := request(s, "GET", ready, nil)
+		synctest.Wait()
+		if got.Body.String() != "ok" || strings.TrimSpace(second.Body.String()) != "sent" || len(s.pendingBatch) != 0 {
+			t.Fatalf("second ticket lost or leaked: %d %q", got.Code, second.Body)
 		}
 	})
 }
