@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    {{template "page-head" .Brand}}
+    <title>{{.Name}} · HakoLink</title>
+    <style>{{template "group.css"}}</style>
+  </head>
+  <body>
+    {{$batch := gt (len .Files) 1}}
+    <main class="card group-card">
+      <header class="group-header">
+        <div class="group-heading">
+          <h1 class="group-name" dir="auto">{{.Name}}</h1>
+          <p id="summary" aria-live="polite">{{len .Files}} 个文件</p>
+        </div>
+        <div class="group-actions">
+          <a class="refresh-link" href="" aria-label="刷新文件列表" title="刷新文件列表">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 4v6h-6M4 20v-6h6M20 10a8.25 8.25 0 0 0-15.6-1M4 14a8.25 8.25 0 0 0 15.6 1"/></svg>
+            <span>刷新</span>
+          </a>
+          {{if $batch}}
+          <button id="select" type="button" aria-expanded="false" aria-controls="selection files" hidden>
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m3 6 2 2 4-4m3 2h9M3 16l2 2 4-4m3 2h9"/></svg>
+            <span>选择</span>
+          </button>
+          <button id="batch" type="button" hidden>{{template "group-download-icon"}}<span>全部下载</span></button>
+          {{end}}
+        </div>
+      </header>
+
+      {{if $batch}}
+      <div id="selection" hidden>
+        <label><input id="all" type="checkbox">全选</label>
+        <span>分别下载原文件</span>
+      </div>
+      <p id="status" role="status"></p>
+      {{end}}
+      {{if .Files}}
+      <ul id="files" class="group-files" aria-label="文件列表">
+        {{range $index, $file := .Files}}
+        <li class="group-file">
+          {{if $batch}}<input type="checkbox" id="pick-{{$index}}" aria-labelledby="file-{{$index}}" data-size="{{.Size}}" disabled hidden>{{end}}
+          <div class="file-details">
+            <strong class="file-name" id="file-{{$index}}" dir="auto">{{.Name}}</strong>
+            <span class="file-size">{{.DisplaySize}}</span>
+          </div>
+          {{if $batch}}<span class="file-status" hidden></span>{{end}}
+          <a class="download-action" href="{{.Path}}" download aria-describedby="file-{{$index}}">
+            {{template "group-download-icon"}}
+            下载
+          </a>
+        </li>
+        {{end}}
+      </ul>
+      {{else}}
+      <section class="group-empty" role="status" aria-live="polite">
+        <div class="empty-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M3 6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+        </div>
+        <h2>暂无可下载文件</h2>
+        <p>稍后刷新，查看最新的共享文件。</p>
+      </section>
+      {{end}}
+    </main>
+    {{template "page-footer" .Brand}}
+    {{if $batch}}<script>{{template "size.js"}}
+    {{template "group.js"}}</script>{{end}}
+  </body>
+</html>
+{{define "group-download-icon"}}<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></svg>{{end}}

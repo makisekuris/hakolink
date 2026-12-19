@@ -12,7 +12,7 @@ import (
 	"hakolink/assets"
 )
 
-//go:embed page.html page.css receive.html receive.css receive.js link-not-found.html download.html download.css
+//go:embed page.html page.css size.js receive.html receive.css receive.js link-not-found.html download.html download.css group.html group.css group.js
 var pageAssets embed.FS
 
 var pageTemplates = template.Must(template.ParseFS(pageAssets, "*"))

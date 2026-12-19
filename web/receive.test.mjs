@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
-const script = readFileSync(new URL("./receive.js", import.meta.url), "utf8");
+const script = ["./size.js", "./receive.js"]
+  .map(path => readFileSync(new URL(path, import.meta.url), "utf8")).join("\n");
 const file = new File(["data"], "a + b.txt");
 const uploadToken = "session-upload-token";
 

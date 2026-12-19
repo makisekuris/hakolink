@@ -23,7 +23,6 @@ const remainingAtLoad = expiresAt
   : null;
 const maxBytes = Number(form.dataset.maxBytes);
 const uploadToken = form.dataset.uploadToken;
-const sizeFormat = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 1 });
 const uploadErrors = {
   400: "接收端无法读取文件或文件名，请重新选择。",
   403: "上传请求被拒绝（HTTP 403）。请刷新页面后重试。若仍失败，请让接收方检查转发配置。",
@@ -67,13 +66,6 @@ function updateLinkAvailability() {
   }
   fileInput.disabled = activeRequest !== null;
   return true;
-}
-
-function formatSize(bytes) {
-  for (const [unit, divisor] of [["GiB", 2 ** 30], ["MiB", 2 ** 20], ["KiB", 2 ** 10]]) {
-    if (bytes >= divisor) return sizeFormat.format(bytes / divisor) + " " + unit;
-  }
-  return sizeFormat.format(bytes) + " B";
 }
 
 function showProgress(value) {
