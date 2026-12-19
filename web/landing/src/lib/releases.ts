@@ -4,6 +4,8 @@ export const releases = `${repository}/releases`
 // Local builds work offline. Pages supplies the verified tag at build time.
 export const publishedTag = 'v0.1.0-alpha.1'
 
+export const appleSilicon = 'Apple silicon'
+
 const pcBuilds = [
   ['x64', 'amd64'],
   ['ARM64', 'arm64'],
@@ -14,7 +16,7 @@ export const platforms = [
     name: 'macOS',
     id: 'darwin',
     builds: [
-      ['Apple 芯片', 'arm64'],
+      [appleSilicon, 'arm64'],
       ['Intel 芯片', 'amd64'],
     ],
   },

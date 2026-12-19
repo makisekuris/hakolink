@@ -19,6 +19,18 @@ it('renders the headline and links to the repository after downloads', async () 
   expect(page.querySelector('#faq, #download details')).toBeNull()
 })
 
+it('shows the same example file on both devices and describes receiving files', async () => {
+  const html = await renderToString(h(LandingPage))
+  const page = new DOMParser().parseFromString(html, 'text/html')
+  const file = '重建维什戴尔.ptrs'
+  const names = page.querySelectorAll('[data-scene="share"] strong')
+  expect(Array.from(names, (name) => name.textContent)).toEqual([file, file])
+  expect(page.querySelector('.hk-stage')?.getAttribute('aria-label')).toContain(file)
+  const receiving = page.querySelector('.highlights li:last-child')
+  expect(receiving?.querySelector('h2')?.textContent).toBe('一个链接收齐文件')
+  expect(receiving?.querySelector('p')?.textContent).toBe('web直接拖入上传，一个链接接收全部文件')
+})
+
 it('includes both sets of instructions in the static HTML without a hidden panel', async () => {
   const html = await renderToString(h(UsageGuide))
   const page = new DOMParser().parseFromString(html, 'text/html')
@@ -41,7 +53,7 @@ it('shows chip selection hints under the macOS and Windows headings only', async
     heading.nextElementSibling?.textContent?.trim(),
   ])
   expect(hints).toEqual([
-    ['macOS', 'M 系列选 Apple 芯片，2020 年前的机型选 Intel'],
+    ['macOS', 'M 系列选 Apple silicon，2020 年前的机型选 Intel'],
     ['Windows', '大多数电脑选 x64，骁龙机型选 ARM64'],
     ['Linux', undefined],
   ])
@@ -53,7 +65,7 @@ it('links each desktop choice to its published archive from the download anchor'
   const links = page.querySelectorAll<HTMLAnchorElement>('#download li a')
   const prefix = `${releases}/download/${publishedTag}/hakolink-${publishedTag}-desktop-`
   expect(Object.fromEntries(Array.from(links, (link) => [link.ariaLabel, link.href]))).toEqual({
-    '下载 macOS Apple 芯片 版': prefix + 'darwin-arm64.zip',
+    '下载 macOS Apple silicon 版': prefix + 'darwin-arm64.zip',
     '下载 macOS Intel 芯片 版': prefix + 'darwin-amd64.zip',
     '下载 Windows x64 版': prefix + 'windows-amd64.zip',
     '下载 Windows ARM64 版': prefix + 'windows-arm64.zip',

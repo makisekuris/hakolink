@@ -9,6 +9,7 @@
 }
 
 :root {
+  min-width: 320px;
   color-scheme: light dark;
   --paper: light-dark(#fff, #0a0a0a);
   --ink: light-dark(#171717, #fafafa);
@@ -90,7 +91,8 @@
   align-items: center;
 }
 
-.masthead {
+.topbar {
+  display: grid;
   min-block-size: clamp(4rem, 5.8vw, 5rem);
   border-block-end: 1px solid var(--rule);
 }

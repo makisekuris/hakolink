@@ -8,7 +8,7 @@ const props = defineProps<{
 }>()
 
 const transferFile = {
-  name: '重建维什戴尔方案',
+  name: '重建维什戴尔',
   extension: '.ptrs',
   size: '114.514GB',
 } as const

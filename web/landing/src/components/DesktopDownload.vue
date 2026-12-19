@@ -5,6 +5,7 @@ import appLight from '../../../../assets/App/Desktop/HakoLink-App-Light-Desktop-
 import appDark from '../../../../assets/App/Desktop/HakoLink-App-Dark-Desktop-256.png'
 import { detectDesktop, type DesktopMatch } from '@/lib/detectDesktop'
 import {
+  appleSilicon,
   downloadManifest,
   parseRelease,
   platforms,
@@ -75,7 +76,8 @@ function releaseDownload(platform: PlatformId, arch: Architecture) {
               <span v-if="desktop?.platform === platform.id && !desktop.arch">当前系统</span>
             </h3>
             <p v-if="platform.id === 'darwin'">
-              M 系列选 Apple 芯片，<span>2020 年前的机型选 Intel</span>
+              M 系列选 <strong>{{ appleSilicon }}</strong
+              >，<span>2020 年前的机型选 Intel</span>
             </p>
             <p v-else-if="platform.id === 'windows'">
               大多数电脑选 x64，<span>骁龙机型选 ARM64</span>
@@ -88,7 +90,7 @@ function releaseDownload(platform: PlatformId, arch: Architecture) {
             :aria-label="`下载 ${platform.name} ${chip} 版`"
             :aria-describedby="isRecommended(platform.id, arch) ? 'recommended-build' : undefined"
           >
-            {{ chip }}
+            <span :class="{ 'font-bold': chip === appleSilicon }">{{ chip }}</span>
             <span
               v-if="isRecommended(platform.id, arch)"
               id="recommended-build"
@@ -234,13 +236,20 @@ function releaseDownload(platform: PlatformId, arch: Architecture) {
   }
 }
 
-@container (max-width: 29rem) {
+@container (max-width: 31.5rem) {
   .package-picker li {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .platform-label {
     grid-column: 1 / -1;
+  }
+}
+
+@container (max-width: 20rem) {
+  .package-picker a {
+    padding-inline: 0.5rem;
+    font-size: 0.875rem;
   }
 }
 

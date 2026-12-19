@@ -73,8 +73,8 @@ const { mode, playing } = useLandingMotion(stage)
       <li>
         <FolderDown aria-hidden="true" />
         <div>
-          <h2>一个链接收齐原图</h2>
-          <p>聚会散场前，把接收链接发到群里。大家传来的照片都存进你选的文件夹。</p>
+          <h2>一个链接收齐文件</h2>
+          <p>web直接拖入上传，一个链接接收全部文件</p>
         </div>
       </li>
     </ul>
