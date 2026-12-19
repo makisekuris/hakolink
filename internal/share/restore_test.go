@@ -144,6 +144,26 @@ func TestRestoreRejectsChangedBytesWithOriginalMetadata(t *testing.T) {
 	}
 }
 
+func TestIdleLinkRequiresIdentityUntilRecovery(t *testing.T) {
+	s := handlerServer(t)
+	path, link := addFile(t, s, "report", []byte("original"))
+	file, info, err := openRegularSource(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+
+	// Isolate a change in file ID from creation time and content on every OS.
+	f := s.files[link.ID]
+	f.share.Identity = "previous file ID"
+	if _, status := f.verifySource(file, info, false); status.Kind != SourceReplaced {
+		t.Fatalf("reopened idle link: %+v", status)
+	}
+	if _, status := f.verifySource(file, info, true); status.Kind != SourceOK {
+		t.Fatalf("verified recovery: %+v", status)
+	}
+}
+
 func TestIdleLinkRechecksTimestampWithoutHoldingTheDrive(t *testing.T) {
 	s := handlerServer(t)
 	path, _ := addFile(t, s, "file.bin", []byte("original"))

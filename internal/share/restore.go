@@ -80,6 +80,11 @@ func (f *sharedFile) verifySource(file *os.File, info os.FileInfo, recovering bo
 			return meta, waitingSource("未找到原来的存储卷。")
 		}
 	}
+	// A remount can change file IDs. An idle link on the same volume
+	// must still refer to the file selected by the owner.
+	if !recovering && !otherVolume && !f.share.File.MatchesIdentity(meta) {
+		return meta, SourceStatus{Kind: SourceReplaced}
+	}
 	// A file can change while the drive is idle without a mount event.
 	// Sample each freshly opened descriptor, even with unchanged metadata.
 	digest, err := fingerprint(file, info)
