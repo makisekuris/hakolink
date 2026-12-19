@@ -25,16 +25,17 @@ type Palette struct {
 
 func ButtonColors(t *ui.Theme, variant Variant) Palette {
 	switch variant {
-	case Primary:
-		return Palette{Fill: t.Accent, Hover: t.AccentHover, Pressed: t.AccentPressed, Ink: t.AccentText}
-	case TransferAdd:
-		if t.Dark {
+	case Primary, TransferAdd:
+		if !t.Dark {
 			return Palette{
-				Fill: ui.Hex("#c4875c"), Hover: ui.Hex("#d59a6e"), Pressed: ui.Hex("#dfac87"), Ink: ui.Hex("#171717"),
+				Fill: ui.Hex("#9f6844"), Hover: ui.Hex("#895739"), Pressed: ui.Hex("#76492f"), Ink: ui.Hex("#ffffff"),
 			}
 		}
+		if variant == Primary {
+			return Palette{Fill: t.Accent, Hover: t.AccentHover, Pressed: t.AccentPressed, Ink: t.AccentText}
+		}
 		return Palette{
-			Fill: ui.Hex("#9f6844"), Hover: ui.Hex("#895739"), Pressed: ui.Hex("#76492f"), Ink: ui.Hex("#ffffff"),
+			Fill: ui.Hex("#c4875c"), Hover: ui.Hex("#d59a6e"), Pressed: ui.Hex("#dfac87"), Ink: ui.Hex("#171717"),
 		}
 	case Outline:
 		return Palette{
