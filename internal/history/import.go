@@ -49,18 +49,9 @@ func (s *Store) ImportGroup(target Group, fresh []Publication, existing []Summar
 		return Group{}, err
 	}
 
-	selected, err := s.selectedFilesLocked(existing, group.ID)
+	selected, err := s.selectedFilesLocked(existing, group.ID, true)
 	if err != nil {
 		return Group{}, err
-	}
-	for _, row := range existing {
-		entry := s.files[row.File.Path]
-		// selectedFilesLocked checks the source version, link identity and
-		// membership. The switch is part of an import snapshot as well: a
-		// concurrent revoke or exhaustion must not be silently overwritten.
-		if entry == nil || entry.Link.Enabled != row.Link.Enabled {
-			return Group{}, ErrGroupMemberChanged
-		}
 	}
 
 	// Build the link index once. Calling validateLinkUniqueness for every new
@@ -113,12 +104,8 @@ func (s *Store) importTargetLocked(target Group) (Group, map[string]Group, error
 		return s.newGroupLocked(target.Name)
 	}
 
-	group, ok := s.groups[target.ID]
-	if !ok {
-		return Group{}, nil, fmt.Errorf("找不到分组 %q", target.ID)
+	if err := s.checkGroupLocked(target); err != nil {
+		return Group{}, nil, err
 	}
-	if group != target {
-		return Group{}, nil, errors.New("分组已发生变化，请重新选择")
-	}
-	return group, s.groups, nil
+	return target, s.groups, nil
 }

@@ -149,7 +149,21 @@ func (s *Store) validateGroupMemberLocked(expected Summary) error {
 	return nil
 }
 
-func (s *Store) selectedFilesLocked(selection []Summary, target string) ([]*fileHistory, error) {
+// checkGroupLocked validates an existing destination as shown to the owner.
+func (s *Store) checkGroupLocked(target Group) error {
+	current, ok := s.groups[target.ID]
+	if !ok {
+		return fmt.Errorf("找不到分组 %q", target.ID)
+	}
+	if current != target {
+		return errors.New("分组已发生变化，请重新选择")
+	}
+	return nil
+}
+
+// Drags and imports use the saved switch to decide what access to confirm.
+// For those edits, a change to that switch invalidates the selection.
+func (s *Store) selectedFilesLocked(selection []Summary, target string, checkSwitch bool) ([]*fileHistory, error) {
 	selected := make([]*fileHistory, 0, len(selection))
 	seen := make(map[string]struct{}, len(selection))
 	for _, row := range selection {
@@ -164,6 +178,9 @@ func (s *Store) selectedFilesLocked(selection []Summary, target string) ([]*file
 		if entry == nil || !sameSelection(entry, row) {
 			return nil, fmt.Errorf("文件 %q 已发生变化，请重新选择", row.File.Path)
 		}
+		if checkSwitch && row.Link.Enabled != entry.Link.Enabled {
+			return nil, ErrGroupMemberChanged
+		}
 		if entry.Membership.GroupID != target {
 			selected = append(selected, entry)
 		}
@@ -171,29 +188,33 @@ func (s *Store) selectedFilesLocked(selection []Summary, target string) ([]*file
 	return selected, nil
 }
 
-// saveGroupEditLocked publishes one catalog edit under s.mu. Change membership
-// in place because a single-use download holds a reservation on the entry.
-// Only the selected entries need undo data, even for a large catalog.
 func (s *Store) saveGroupEditLocked(groups map[string]Group, entries []*fileHistory, target string) error {
+	return s.saveMembershipsLocked(groups, entries, func(int) string { return target })
+}
+
+// A normal move has one destination. Undo can restore a different group for
+// each entry. Update entries in place so single-use reservations stay valid.
+func (s *Store) saveMembershipsLocked(groups map[string]Group, entries []*fileHistory, target func(int) string) error {
 	var keys map[string]struct{}
-	if target != "" && len(entries) > 0 {
-		keys = make(map[string]struct{}, len(s.files))
-		for _, entry := range s.files {
-			if key := entry.Membership.EntryKey; key != "" {
-				keys[key] = struct{}{}
-			}
-		}
-	}
 	previous := make([]Membership, len(entries))
 	for i, entry := range entries {
 		previous[i] = entry.Membership
-		if target == "" {
+		id := target(i)
+		if id == "" {
 			entry.Membership = Membership{}
-		} else {
-			key := unusedID(keys)
-			keys[key] = struct{}{}
-			entry.Membership = Membership{GroupID: target, EntryKey: key}
+			continue
 		}
+		if keys == nil {
+			keys = make(map[string]struct{}, len(s.files))
+			for _, file := range s.files {
+				if key := file.Membership.EntryKey; key != "" {
+					keys[key] = struct{}{}
+				}
+			}
+		}
+		key := unusedID(keys)
+		keys[key] = struct{}{}
+		entry.Membership = Membership{GroupID: id, EntryKey: key}
 	}
 	oldGroups := s.groups
 	s.groups = groups
@@ -204,6 +225,7 @@ func (s *Store) saveGroupEditLocked(groups map[string]Group, entries []*fileHist
 		}
 		return err
 	}
+	s.lastMove = 0
 	return nil
 }
 
@@ -234,7 +256,7 @@ func (s *Store) CreateGroup(name string, selection []Summary) (Group, error) {
 	if err != nil {
 		return Group{}, err
 	}
-	selected, err := s.selectedFilesLocked(selection, group.ID)
+	selected, err := s.selectedFilesLocked(selection, group.ID, false)
 	if err != nil {
 		return Group{}, err
 	}
@@ -254,7 +276,7 @@ func (s *Store) MoveFiles(selection []Summary, target string) error {
 			return fmt.Errorf("找不到分组 %q", target)
 		}
 	}
-	selected, err := s.selectedFilesLocked(selection, target)
+	selected, err := s.selectedFilesLocked(selection, target, false)
 	if err != nil || len(selected) == 0 {
 		return err
 	}

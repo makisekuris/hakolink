@@ -23,6 +23,7 @@ type Store struct {
 	active   map[string]reservation
 	revision uint64
 	err      error
+	lastMove uint64 // Revision of the last undoable membership edit, or zero.
 }
 
 // RecordShare stores a new share generation and resets its request allowance.
@@ -176,6 +177,7 @@ func (s *Store) Remove(path string) error {
 			s.files[path] = entry
 			return err
 		}
+		s.lastMove = 0
 	}
 	maps.DeleteFunc(s.active, func(_ string, r reservation) bool {
 		return r.download.File.Path == path

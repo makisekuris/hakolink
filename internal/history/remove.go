@@ -54,6 +54,7 @@ func (s *Store) removeSelection(files []Summary, group *Group) error {
 		maps.Copy(s.files, removed)
 		return err
 	}
+	s.lastMove = 0
 	maps.DeleteFunc(s.active, func(_ string, r reservation) bool {
 		return removed[r.download.File.Path] != nil
 	})
