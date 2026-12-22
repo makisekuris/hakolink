@@ -203,6 +203,9 @@ func (v View) groupMenu(c *ui.Context, group history.Group, members []*share.Sha
 		if m.Item("加入文件").Chosen() {
 			v.addMembers(group)
 		}
+		if m.Item("选择本机文件").Disabled(server == nil).Chosen() {
+			v.choosePaths(false, group)
+		}
 		if m.Item("从文件夹导入").Disabled(server == nil).Chosen() {
 			v.chooseFolder(group)
 		}

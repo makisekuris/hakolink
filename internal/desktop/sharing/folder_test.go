@@ -22,6 +22,14 @@ func folderTester(v View, width, height int) *ui.Tester {
 	}, width, height)
 }
 
+func dropInListMargin(t *testing.T, view *ui.Tester, paths ...string) {
+	t.Helper()
+	list := dragBounds(t, view, "共享文件列表")
+	if !view.DropFiles(list.X+components.ListInset/2, list.Y+list.H/2, paths...) {
+		t.Fatal("file drop in the list margin was refused")
+	}
+}
+
 func waitForFolder(t *testing.T, tester *ui.Tester, p *Panel) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
@@ -59,9 +67,7 @@ func TestFolderDropAndConfirmFlatSelection(t *testing.T) {
 		clickGroupControl(t, tester, label)
 		waitForFolder(t, tester, v.Panel)
 	}
-	if !tester.DropFiles(250, 200, root) {
-		t.Fatal("folder drop refused")
-	}
+	dropInListMargin(t, tester, root)
 	waitForFolder(t, tester, v.Panel)
 	d := v.folder
 	if d == nil || len(d.rows) != 2 || d.name != "交付" || !d.options.Recursive || d.options.IncludeHidden || d.target.ID != "" {
@@ -146,21 +152,9 @@ func TestFolderImportOpensEmptyGroupAndOptInMove(t *testing.T) {
 		t.Fatalf("add to group missing: %v", tester.Texts())
 	}
 	click("取消")
-	if !tester.DropFiles(250, 180, root) {
-		t.Fatal("drop refused")
-	}
+	dropInListMargin(t, tester, root)
 	waitForFolder(t, tester, v.Panel)
-	// Both the group header and the menu show the destination name.
-	for _, control := range []struct {
-		role  ui.Role
-		label string
-	}{{ui.RoleMenuButton, "目标分组"}, {ui.RoleMenuItemRadio, "公开资料"}} {
-		item, ok := tester.AccessByRole(control.role, control.label)
-		if !ok || item.Offscreen {
-			t.Fatalf("missing %s: %v", control.label, tester.Texts())
-		}
-		tester.ClickAt(item.Bounds.X+item.Bounds.W/2, item.Bounds.Y+item.Bounds.H/2)
-	}
+	selectImportGroup(t, tester, "公开资料")
 	if v.folder.target != g || !tester.HasText("加入后，持有分组链接的人将能下载其中 1 个文件。") {
 		t.Fatalf("wrong warning for preselected files: %v", tester.Texts())
 	}
@@ -267,9 +261,7 @@ func TestFolderImportMixedDropKeepsLooseFilesSeparate(t *testing.T) {
 	second := folderWithFiles(t, "second")
 	loose := filepath.Join(t.TempDir(), "loose.txt")
 	tester := folderTester(v, 532, 420)
-	if !tester.DropFiles(240, 160, loose, root, second, root) {
-		t.Fatal("mixed drop refused")
-	}
+	dropInListMargin(t, tester, loose, root, second, root)
 	for _, name := range []string{"交付", "交付 (2)"} {
 		waitForFolder(t, tester, v.Panel)
 		if v.folder == nil || v.folder.name != name || v.form.open {

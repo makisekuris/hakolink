@@ -15,13 +15,11 @@ func (v View) List(c *ui.Context, files []share.Share, blockDrops bool) {
 	p := v.Panel
 	running := v.Server() != nil
 	zone := ui.Column(c).Grow(1)
-	if running && !blockDrops && !p.busy() && p.selected == nil && !p.drawer.open && !p.removal.open {
-		if paths := zone.DroppedFiles(); len(paths) > 0 {
-			v.dropPaths(paths, c.Services().Invalidate)
-		}
-		if zone.FileDragOver() {
-			zone.Radius(10).Background(c.Theme().SurfaceHover)
-		}
+	allowDrops := !blockDrops && !p.busy() && !p.drawer.open && !p.removal.open
+	allowPaths := running && allowDrops && p.selected == nil
+	pathHint := ui.Local(zone, "file-drop-hint", func() string { return "" })
+	if !allowPaths {
+		*pathHint = ""
 	}
 	zone.Children(func() {
 		hint := "启动服务后可添加文件"
@@ -29,16 +27,36 @@ func (v View) List(c *ui.Context, files []share.Share, blockDrops bool) {
 			hint = "将文件或文件夹拖到这里"
 		}
 		rows := v.listRows(files)
+		if len(rows) == 0 && *pathHint != "" {
+			hint = *pathHint
+		}
 		p.list.Key = func(i int) any { return rows[i].key() }
+		v.drag = fileDrags(zone, allowDrops && len(v.groups) > 0)
 		components.TransferList(c, &p.list, len(rows), components.TransferListOptions{
 			Label: "共享文件列表", ToolbarLabel: "共享文件操作", EmptyHint: hint,
 			AddLabel: "添加共享", AddTooltip: "选择文件，也可拖入文件或文件夹",
 			AddDisabled: !running || p.busy(), OnAdd: v.chooseFiles,
-			Joined:  len(v.groups) > 0,
-			Actions: func(add func() ui.Element) { v.groupActions(c, add, len(rows) == 0) },
+			Joined: len(v.groups) > 0,
+			Actions: func(add func() ui.Element) {
+				if *pathHint != "" && len(rows) > 0 {
+					dragHint(c, *pathHint)
+					return
+				}
+				if v.drag != nil && v.drag.hover.source != "" {
+					v.dragToolbar(c, files)
+					return
+				}
+				v.groupActions(c, add, len(rows) == 0)
+			},
 		}, func(i int) {
 			v.listRow(c, rows[i], i == 0)
 		})
+		if v.drag != nil {
+			v.finishDragFrame(c, zone, files)
+		}
+		if allowPaths {
+			v.externalDrop(c, zone, pathHint)
+		}
 	})
 }
 
@@ -51,12 +69,12 @@ func (v View) file(c *ui.Context, file share.Share) {
 	p := v.Panel
 	link := p.fileLinkControl(file, v.Server() != nil)
 	saved := v.saved[file.Path]
-	components.TransferCard(c, link.available || len(file.Active) > 0, func() {
-		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+	card := components.TransferCard(c, link.available || len(file.Active) > 0, func() {
+		ui.Row(c).PassThrough().AlignItems(ui.Center).Gap(8).Children(func() {
 			if reason := SourceReason(file.Source); reason != "" {
 				v.sourceProblemButton(c, file, reason)
 			}
-			title := ui.ButtonBase(c.Key("details")).Grow(1).Basis(0).MinWidth(0).
+			title := ui.ButtonBase(c.Key("details")).Shrink(1).MinWidth(0).
 				Justify(ui.Start).Radius(c.Theme().Radius).Role(ui.RoleButton).
 				Label("查看 " + file.Name + " 的详情").Tooltip(file.Path).Cursor(ui.CursorPointer)
 			title.Children(func() {
@@ -73,7 +91,7 @@ func (v View) file(c *ui.Context, file share.Share) {
 				title.OnClick(func() { p.drawer = drawerState{path: file.Path, open: true} })
 			}
 		})
-		components.SummaryRow(c).Children(func() {
+		components.SummaryRow(c).PassThrough().Children(func() {
 			components.SummaryStatus(c, transferfmt.ByteSize(uint64(file.Size)), "", link.status, link.available)
 			fileRequestStatus(c, file)
 			fileRestrictionTags(c, file)
@@ -101,8 +119,9 @@ func (v View) file(c *ui.Context, file share.Share) {
 				}
 				return
 			}
-			v.publishShare(c.Services().Invalidate, func() (share.Share, error) {
-				return server.ShareSaved(file.File)
+			v.publishShare(c.Services().Invalidate, func() error {
+				_, err := server.ShareSaved(file.File)
+				return err
 			})
 		})
 		if saved != nil {
@@ -113,6 +132,9 @@ func (v View) file(c *ui.Context, file share.Share) {
 				p.removal = removeDialog{open: true, name: file.Name, path: file.Path}
 			})
 	}, nil)
+	if v.drag != nil && saved != nil {
+		v.dragSurface(c, card, *saved)
+	}
 }
 
 func (p *Panel) fileLinkControl(file share.Share, running bool) fileLinkControl {

@@ -32,9 +32,9 @@ func TestStoppedPublicationCannotChangeNextSelection(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		v := View{Panel: &Panel{form: shareForm{open: true, files: []string{"old.txt"}}}}
 		finish := make(chan struct{})
-		v.publishShare(func() {}, func() (share.Share, error) {
+		v.publishShare(func() {}, func() error {
 			<-finish
-			return share.Share{}, errors.New("old service stopped")
+			return errors.New("old service stopped")
 		})
 		v.ServerStopped()
 		if v.busy() {
@@ -77,7 +77,7 @@ func TestShareFormConfirmsFilesOneAtATime(t *testing.T) {
 		Panel: p, Server: func() *share.Server { return server }, History: store,
 		Report: func(title, detail string) { t.Fatalf("%s: %s", title, detail) },
 	}
-	v.sharePaths([]string{first, first, second})
+	v.sharePaths([]string{first, first, second}, history.Group{})
 	tester := formTester(v, 550, 420)
 	if len(server.Snapshot()) != 0 {
 		t.Fatal("selecting files published before confirmation")
@@ -131,7 +131,7 @@ func TestShareFormConfirmsFilesOneAtATime(t *testing.T) {
 	if !tester.HasText("剩余1/5") {
 		t.Fatalf("remaining downloads after four requests: %v", tester.Texts())
 	}
-	v.sharePaths([]string{second, first})
+	v.sharePaths([]string{second, first}, history.Group{})
 	tester.Frame()
 	if !tester.HasText("1 天 12 小时 =") || p.form.maxRequests != "5" {
 		t.Fatalf("reselecting the file lost its settings: %v", tester.Texts())
@@ -176,7 +176,7 @@ func TestShareFormConfirmsFilesOneAtATime(t *testing.T) {
 
 func TestShareFormCancelDoesNotPublish(t *testing.T) {
 	p := &Panel{
-		form: shareForm{open: true, files: []string{filepath.Join(t.TempDir(), "cancel.txt")}, saved: map[string]history.ShareLimits{}},
+		form: shareForm{open: true, files: []string{filepath.Join(t.TempDir(), "cancel.txt")}},
 	}
 	server := &share.Server{}
 	v := View{Panel: p, Server: func() *share.Server { return server }}
@@ -235,7 +235,7 @@ func TestShareFormFieldsAlignWithFooter(t *testing.T) {
 
 func TestShareFormValidationAndLifetimePreview(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "limits.txt")
-	p := &Panel{form: shareForm{open: true, files: []string{path}, saved: map[string]history.ShareLimits{}}}
+	p := &Panel{form: shareForm{open: true, files: []string{path}}}
 	server := &share.Server{}
 	v := View{Panel: p, Server: func() *share.Server { return server }}
 	tester := formTester(v, 550, 420)

@@ -69,7 +69,11 @@ func (v View) listRow(c *ui.Context, row listRow, first bool) {
 	if row.group.ID == "" {
 		ui.Column(c).PaddingTop(8).Children(func() {
 			if row.file == nil {
-				ui.Textf(c, "未分组 · %d", len(row.members)).FontSize(13).FontWeight(600).TextColor(t.TextMuted).PaddingTop(6)
+				heading := ui.Row(c).Radius(6).Padding(6, 8)
+				v.groupDropArea(heading, history.Group{})
+				heading.Children(func() {
+					ui.Textf(c, "未分组 · %d", len(row.members)).FontSize(13).FontWeight(600).TextColor(t.TextMuted)
+				})
 			} else {
 				v.file(c, *row.file)
 			}
@@ -93,6 +97,7 @@ func (v View) listRow(c *ui.Context, row listRow, first bool) {
 			shell.BorderWidth(0, 1, 1, 1).Radius(0, 0, 12, 12)
 		}
 	}
+	v.groupDropArea(shell, row.group)
 	shell.Children(func() {
 		if row.file == nil {
 			v.groupHeader(c, row.group, row.members)

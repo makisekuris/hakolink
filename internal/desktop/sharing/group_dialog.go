@@ -17,6 +17,8 @@ const (
 	createGroup groupOperation = iota
 	addToGroup
 	moveFiles
+	confirmDrop
+	confirmUndo
 	renameGroup
 	dissolveGroup
 	removeGroup
@@ -28,6 +30,7 @@ type groupEdit struct {
 	group               history.Group
 	name, target, issue string
 	picked              selection
+	undo                *undoPrompt
 	list                ui.ListState
 }
 
@@ -58,6 +61,10 @@ func (d *groupEdit) labels() (title, action, warning string) {
 		return "加入文件", "确认加入", ""
 	case moveFiles:
 		return "选择目标分组", "确认移动", ""
+	case confirmDrop:
+		return "移动共享文件？", "确认移动", ""
+	case confirmUndo:
+		return "撤销移动？", "确认撤销", ""
 	case renameGroup:
 		return "重命名分组", "保存名称", ""
 	case dissolveGroup:
@@ -87,7 +94,7 @@ func (v View) groupDialog(c *ui.Context, files []share.Share) {
 				Height(36).Shrink(0).AutoFocus().OnChange(func() { d.issue = "" }).
 				OnSubmit(func() {
 					if strings.TrimSpace(d.name) != "" {
-						v.saveGroup()
+						v.saveGroup(c, files)
 					}
 				})
 			disabled = strings.TrimSpace(d.name) == ""
@@ -112,6 +119,8 @@ func (v View) groupDialog(c *ui.Context, files []share.Share) {
 				}).Label("目标分组")
 			})
 			disabled = d.target == ""
+		case confirmDrop, confirmUndo:
+			v.dropNotice(c, files)
 		case dissolveGroup, removeGroup:
 			variant = components.Destructive
 			ui.Text(c, d.group.Name).FontWeight(600).SingleLine().TruncateMiddle().Tooltip(d.group.Name)
@@ -129,10 +138,10 @@ func (v View) groupDialog(c *ui.Context, files []share.Share) {
 				ui.Textf(c, "已选 %d 项", len(d.picked)).FontSize(13).TextColor(t.TextMuted).Grow(1).AlignSelf(ui.Center)
 			}
 			cancel := components.Button(c, "取消", components.Outline, false).OnClick(func() { v.groupEdit = groupEdit{} })
-			if d.removesGroup() {
+			if d.removesGroup() || d.op == confirmDrop || d.op == confirmUndo {
 				cancel.AutoFocus()
 			}
-			components.Button(c, action, variant, disabled).OnClick(v.saveGroup)
+			components.Button(c, action, variant, disabled).OnClick(func() { v.saveGroup(c, files) })
 		})
 	}).Width(460).Label(title)
 	if d.removesGroup() {
@@ -199,7 +208,7 @@ func (v View) memberPicker(c *ui.Context, files []share.Share) {
 		Border(1, t.Border).Radius(8)
 }
 
-func (v View) saveGroup() {
+func (v View) saveGroup(c *ui.Context, files []share.Share) {
 	d := &v.groupEdit
 	var err error
 	target := d.group
@@ -213,6 +222,10 @@ func (v View) saveGroup() {
 	case moveFiles:
 		target.ID = d.target
 		err = v.History.MoveFiles(d.picked.files(), target.ID)
+	case confirmDrop:
+		err = v.commitDrop(c, d.picked, target, v.moveImpact(files, d.picked, target.ID))
+	case confirmUndo:
+		err = v.History.UndoMove(d.undo.token)
 	case dissolveGroup:
 		err = v.History.DissolveGroup(target.ID)
 	case removeGroup:
@@ -225,6 +238,10 @@ func (v View) saveGroup() {
 	}
 	if err != nil {
 		d.issue = err.Error()
+		return
+	}
+	if d.op == confirmDrop || d.op == confirmUndo {
+		v.groupEdit = groupEdit{}
 		return
 	}
 	if d.op != renameGroup {

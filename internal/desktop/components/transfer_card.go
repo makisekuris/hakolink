@@ -39,7 +39,7 @@ func SummaryStatus(c *ui.Context, summary, hint, status string, active bool) {
 	if active {
 		ink = ButtonColors(t, Success).Ink
 	}
-	ui.Row(c).AlignItems(ui.Baseline).Gap(8).Shrink(0).Children(func() {
+	ui.Row(c).AlignItems(ui.Baseline).Gap(8).Shrink(0).IgnoreInput(hint == "").Children(func() {
 		text := ui.Text(c, summary).SingleLine().FontFeatures("tnum")
 		if hint != "" {
 			text.Tooltip(hint)
@@ -52,7 +52,7 @@ func TransferActions(c *ui.Context) ui.Element {
 	return ui.Row(c).AlignItems(ui.Center).Gap(6).Shrink(0)
 }
 
-func TransferCard(c *ui.Context, showGlow bool, summary, actions, details func()) {
+func TransferCard(c *ui.Context, showGlow bool, summary, actions, details func()) ui.Element {
 	const borderWidth = 1
 	t := c.Theme()
 	border := t.Border
@@ -65,13 +65,15 @@ func TransferCard(c *ui.Context, showGlow bool, summary, actions, details func()
 		card.Shadow(0, 1, 3, 0, ui.RGB(0, 0, 0).Alpha(.08))
 	}
 	card.Border(borderWidth, border).Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Gap(12).Children(func() {
+		// Let the card handle its unused space. Buttons and hints still take input.
+		ui.Row(c).PassThrough().AlignItems(ui.Center).Gap(12).Children(func() {
 			// Center the visible text optically while keeping the controls centered.
-			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Bottom(1).Children(summary)
-			TransferActions(c).Children(actions)
+			ui.Column(c).PassThrough().Grow(1).MinWidth(0).Gap(2).Bottom(1).Children(summary)
+			TransferActions(c).PassThrough().Children(actions)
 		})
 		if details != nil {
 			details()
 		}
 	})
+	return card
 }

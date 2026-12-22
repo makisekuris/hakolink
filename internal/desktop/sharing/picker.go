@@ -47,7 +47,7 @@ func (v View) choosePaths(folder bool, target history.Group) {
 				v.groupEdit = groupEdit{}
 				v.startFolder(paths[0], target, nil, window.Invalidate)
 			} else if !folder {
-				v.sharePaths(paths)
+				v.sharePaths(paths, target)
 			}
 		})
 	}()
@@ -55,38 +55,37 @@ func (v View) choosePaths(folder bool, target history.Group) {
 
 // Each dropped directory gets one confirmation. Loose files keep the
 // existing per-file dialog, including when mixed with directories.
-func (v View) dropPaths(paths []string, invalidate func()) {
+func (v View) dropPaths(paths []string, target history.Group, invalidate func()) {
 	for i, path := range paths {
 		if info, err := os.Lstat(path); err == nil && info.IsDir() {
 			rest := slices.Delete(slices.Clone(paths), i, i+1)
 			rest = slices.DeleteFunc(rest, func(other string) bool { return filepath.Clean(path) == filepath.Clean(other) })
-			v.startFolder(path, history.Group{}, rest, invalidate)
+			v.startFolder(path, target, rest, invalidate)
 			return
 		}
 	}
-	v.sharePaths(paths)
+	v.sharePaths(paths, target)
 }
 
-func (v View) sharePaths(paths []string) {
+func (v View) sharePaths(paths []string, target history.Group) {
 	p := v.Panel
 	if v.Server() == nil || p.busy() || len(paths) == 0 {
 		return
 	}
-	f := shareForm{open: true, saved: make(map[string]history.ShareLimits, len(paths))}
+	f := shareForm{open: true, target: target, saved: make(map[string]*history.Summary, len(paths))}
 	for _, path := range paths {
 		absolute, err := filepath.Abs(path)
 		if err != nil {
 			v.Report("无法选择文件", err.Error())
 			return
 		}
-		if _, selected := f.saved[absolute]; !selected {
-			f.files = append(f.files, absolute)
-			f.saved[absolute] = history.ShareLimits{}
+		if _, selected := f.saved[absolute]; selected {
+			continue
 		}
-	}
-	for _, row := range v.History.Files() {
-		if _, selected := f.saved[row.File.Path]; selected {
-			f.saved[row.File.Path] = row.File.Limits
+		f.files = append(f.files, absolute)
+		f.saved[absolute] = nil
+		if row, ok := v.History.Lookup(absolute); ok {
+			f.saved[absolute] = &row
 		}
 	}
 	p.form = f

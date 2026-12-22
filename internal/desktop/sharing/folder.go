@@ -35,6 +35,7 @@ type folderImport struct {
 	open                             bool
 	root                             string
 	remaining                        []string
+	dropTarget                       history.Group // Original destination for the remaining paths.
 	invalidate                       func()
 	options                          share.FolderOptions
 	target                           history.Group
@@ -71,7 +72,7 @@ func (v View) startFolder(root string, target history.Group, remaining []string,
 	}
 	v.folder = &folderImport{
 		open: true, root: root, remaining: remaining, invalidate: invalidate,
-		name: name, target: target,
+		name: name, target: target, dropTarget: target,
 		excluded: make(map[string]bool),
 		options:  share.FolderOptions{Recursive: true, ExcludeDir: v.History.DataDirectory()},
 	}
@@ -89,7 +90,7 @@ func (v View) nextFolder() {
 	d := v.folder
 	v.closeFolder()
 	if len(d.remaining) > 0 {
-		v.dropPaths(d.remaining, d.invalidate)
+		v.dropPaths(d.remaining, d.dropTarget, d.invalidate)
 	}
 }
 

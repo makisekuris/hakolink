@@ -41,14 +41,7 @@ func (v View) groupLinkNotice(c *ui.Context, files []share.Share) {
 	if target == "" || len(d.picked) == 0 {
 		return
 	}
-	visible := 0
-	for _, file := range files {
-		row, picked := d.picked[file.Path]
-		if picked && row.Membership.GroupID != target && file.Published() {
-			visible++
-		}
-	}
-	groupVisibilityNotice(c, visible)
+	groupVisibilityNotice(c, v.moveImpact(files, d.picked, target).visible)
 }
 
 func groupVisibilityNotice(c *ui.Context, visible int) {

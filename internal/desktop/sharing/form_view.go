@@ -10,17 +10,25 @@ import (
 	"hakolink/internal/share"
 )
 
-func (v View) shareFormDialog(c *ui.Context) {
+func (v View) shareFormDialog(c *ui.Context, files []share.Share) {
 	f := &v.form
 	if !f.open {
 		return
 	}
 	path := f.files[f.index]
 	t := c.Theme()
-	const title = "配置共享链接"
 	busy := v.publication != nil
 	var limits history.ShareLimits
-	var valid bool
+	target, saved := f.target, f.saved[path]
+	existing := target.ID != "" && saved != nil
+	duplicate := existing && saved.Membership.GroupID == target.ID
+	title := "配置共享链接"
+	if duplicate {
+		title = "检查已有文件"
+	} else if existing {
+		title = "移动已有文件"
+	}
+	valid := true
 	components.FormDialog(c.Key(path), &f.open, title, func() {
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, filepath.Base(path)).Grow(1).MinWidth(0).FontWeight(600).
@@ -31,23 +39,74 @@ func (v View) shareFormDialog(c *ui.Context) {
 			}
 		})
 	}, func() {
-		limits, valid = shareLimitFields(c, &f.lifetimeHours, &f.maxRequests, "从开始共享时计时。", busy)
+		if len(v.groups) > 0 || target.ID != "" {
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, "目标分组").FontWeight(600)
+				v.importDestination(c, target, "不指定分组", busy, func(g history.Group) {
+					f.target, f.issue = g, ""
+				}).Grow(1).Basis(0).MinWidth(0)
+			})
+		}
+		if !existing {
+			limits, valid = shareLimitFields(c, &f.lifetimeHours, &f.maxRequests, "从开始共享时计时。", busy)
+		}
+		switch {
+		case duplicate:
+			ui.Text(c, "目标分组已有此路径的记录，文件版本一致时将跳过。").FontSize(13).TextColor(t.TextMuted)
+		case existing:
+			impact := v.moveImpact(files, selection{path: *saved}, target.ID)
+			ui.Text(c, "仅移动已有文件，保留共享状态、下载限制和记录。").FontSize(13).TextColor(t.TextMuted)
+			if impact.closes > 0 {
+				ui.Text(c, "移出后，原分组的链接将关闭。").FontSize(13).TextColor(t.TextMuted)
+			}
+			if impact.enabled > 0 {
+				groupVisibilityNotice(c, impact.visible)
+			}
+		case target.ID != "":
+			groupVisibilityNotice(c, 1)
+		case saved != nil && saved.Membership.GroupID != "":
+			ui.Text(c, "同一版本的文件会保留原分组。").FontSize(13).TextColor(t.TextMuted)
+		}
 
 		if busy {
-			ui.Text(c, "正在创建共享链接…").Role(ui.RoleStatus).TextColor(t.TextMuted).FontSize(13)
+			ui.Text(c, "正在处理文件…").Role(ui.RoleStatus).TextColor(t.TextMuted).FontSize(13)
 		} else if f.issue != "" {
-			ui.Text(c, f.issue).Role(ui.RoleAlert).TextColor(t.Danger).FontSize(13).Selectable()
+			ui.Text(c, f.issue).Role(ui.RoleAlert).TextColor(t.Danger).FontSize(13).
+				MaxLines(3).TruncateMiddle().Tooltip(f.issue).Selectable()
+			if existing {
+				ui.Text(c, "如需共享新版本，请选择「不指定分组」后重新确认共享。").FontSize(13).TextColor(t.TextMuted)
+			}
 		}
 	}, func() {
-		if f.index+1 < len(f.files) {
+		more := f.index+1 < len(f.files)
+		if more && (!duplicate || f.issue != "") {
 			components.Button(c, "跳过当前", components.Secondary, busy).OnClick(v.nextShareFile)
 		}
-		components.Button(c, "取消添加", components.Outline, busy).OnClick(v.closeShareForm)
-		components.Button(c, "确认共享", components.Primary, busy || !valid).OnClick(func() {
+		cancel := components.Button(c, "取消添加", components.Outline, busy).OnClick(v.closeShareForm)
+		if target.ID != "" {
+			cancel.AutoFocus()
+		}
+		action := "确认共享"
+		switch {
+		case duplicate && f.issue != "":
+			action = "重试"
+		case duplicate:
+			action = "完成"
+			if more {
+				action = "下一项"
+			}
+		case existing:
+			action = "确认移动"
+		}
+		components.Button(c, action, components.Primary, busy || !valid).OnClick(func() {
 			server := v.Server()
 			f.issue = ""
-			v.publishShare(c.Services().Invalidate, func() (share.Share, error) {
-				return server.ShareWithLimits(path, limits)
+			v.publishShare(c.Services().Invalidate, func() error {
+				if target.ID != "" {
+					return server.ImportGroupFile(target, path, saved, limits)
+				}
+				_, err := server.ShareWithLimits(path, limits)
+				return err
 			})
 		})
 	})
@@ -75,4 +134,29 @@ func shareLimitFields(c *ui.Context, lifetimeHours, maxRequests *string, hint st
 	requests, requestsErr := parseMaxRequests(*maxRequests)
 	components.FieldError(c, count, requestsErr)
 	return history.ShareLimits{LifetimeHours: hours, MaxRequests: requests}, hoursErr == nil && requestsErr == nil
+}
+
+func (v View) importDestination(c *ui.Context, target history.Group, fallback string, busy bool, change func(history.Group)) ui.Element {
+	label := fallback
+	if target.ID != "" {
+		label = target.Name
+	}
+	button := components.ButtonBase(c.Key("target"), components.Outline, busy || len(v.groups) == 0 && target.ID == "").
+		Label("目标分组").Tooltip(label).Padding(5, 10).Gap(10).Height(34)
+	button.Justify(ui.SpaceBetween)
+	button.Children(func() {
+		ui.Text(c, label).SingleLine().TruncateMiddle().Shrink(1)
+		ui.Icon(c, groupChevron).Size(14, 14).Rotate(90).AccessHidden(true)
+	}).PopoverMenuButton(func(m *ui.Menu) {
+		if m.Item(fallback).Radio(target.ID == "").Chosen() {
+			change(history.Group{})
+		}
+		m.Separator()
+		for _, group := range v.groups {
+			if m.Item(group.Name).ID(group.ID).Radio(target.ID == group.ID).Chosen() {
+				change(group)
+			}
+		}
+	}, ui.PopoverMenuButtonOptions{At: ui.AnchorBottomStart, Self: ui.AnchorTopStart})
+	return button
 }

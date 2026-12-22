@@ -23,6 +23,7 @@ type Panel struct {
 	collapsed   map[string]bool
 	selected    selection
 	groupEdit   groupEdit
+	undoRequest *history.MoveUndo
 	batch       groupBatch
 	revealGroup string
 }
@@ -43,6 +44,7 @@ type View struct {
 	// Files prepares this frame's saved rows for both the list and dialogs.
 	groups []history.Group
 	saved  map[string]*history.Summary
+	drag   *dragFrame
 }
 
 func (p *Panel) busy() bool {
@@ -51,9 +53,14 @@ func (p *Panel) busy() bool {
 
 // Dialogs draws the sharing overlays after the main window content.
 func (v View) Dialogs(c *ui.Context, files []share.Share) {
+	if undo := v.undoRequest; undo != nil {
+		v.undoRequest = nil
+		v.undoDrop(undo)
+		c.Invalidate()
+	}
 	v.fileDrawer(c, files)
 	v.removeFileDialog(c)
-	v.shareFormDialog(c)
+	v.shareFormDialog(c, files)
 	v.groupDialog(c, files)
 	v.folderDialog(c, files)
 	v.groupFailureDialog(c)

@@ -119,10 +119,12 @@ func (v View) folderConfig(c *ui.Context, d *folderImport, files []share.Share) 
 		})
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, "目标分组").FontWeight(600)
-			v.folderTarget(c, d)
+			button := v.importDestination(c, d.target, "新建分组", false, d.changeTarget)
 			if d.target.ID == "" {
 				ui.TextInput(c.Key("new-name"), &d.name).Height(34).Label("分组名称").Placeholder("分组名称").
 					Grow(1).Basis(0).MinWidth(0).OnChange(func() { d.issue = "" })
+			} else {
+				button.Grow(1).Basis(0).MinWidth(0)
 			}
 		})
 		if d.scan != nil {
@@ -185,32 +187,6 @@ func (v View) folderConfig(c *ui.Context, d *folderImport, files []share.Share) 
 func folderSelectionCount(c *ui.Context, n folderCounts) {
 	ui.Textf(c, "已选 %d 个 · %s", n.chosen, transferfmt.ByteSize(n.bytes)).FontSize(13).TextColor(c.Theme().TextMuted).
 		Grow(1).AlignSelf(ui.Center).FontFeatures("tnum")
-}
-
-func (v View) folderTarget(c *ui.Context, d *folderImport) {
-	label := "新建分组"
-	if d.target.ID != "" {
-		label = d.target.Name
-	}
-	button := components.ButtonBase(c.Key("target"), components.Outline, len(v.groups) == 0).
-		Label("目标分组").Tooltip(label).Padding(5, 10).Gap(10).Height(34)
-	if d.target.ID != "" {
-		button.Grow(1).Basis(0).MinWidth(0).Justify(ui.SpaceBetween)
-	}
-	button.Children(func() {
-		ui.Text(c, label).SingleLine().TruncateMiddle().Shrink(1)
-		ui.Icon(c, groupChevron).Size(14, 14).Rotate(90).AccessHidden(true)
-	}).PopoverMenuButton(func(m *ui.Menu) {
-		if m.Item("新建分组").Radio(d.target.ID == "").Chosen() {
-			d.changeTarget(history.Group{})
-		}
-		m.Separator()
-		for _, group := range v.groups {
-			if m.Item(group.Name).ID(group.ID).Radio(d.target.ID == group.ID).Chosen() {
-				d.changeTarget(group)
-			}
-		}
-	}, ui.PopoverMenuButtonOptions{At: ui.AnchorBottomStart, Self: ui.AnchorTopStart})
 }
 
 func (d *folderImport) stopImport() {

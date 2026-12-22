@@ -7,21 +7,25 @@ import (
 	"strings"
 
 	"hakolink/internal/history"
-	"hakolink/internal/share"
 )
 
 type shareForm struct {
 	open                       bool
 	files                      []string
 	index                      int
-	saved                      map[string]history.ShareLimits
+	target                     history.Group
+	saved                      map[string]*history.Summary
 	lifetimeHours, maxRequests string
 	issue                      string
 }
 
 func (f *shareForm) loadCurrent() {
-	limits := f.saved[f.files[f.index]]
 	f.lifetimeHours, f.maxRequests, f.issue = "", "", ""
+	row := f.saved[f.files[f.index]]
+	if row == nil {
+		return
+	}
+	limits := row.File.Limits
 	if limits.LifetimeHours > 0 {
 		f.lifetimeHours = strconv.FormatInt(limits.LifetimeHours, 10)
 	}
@@ -46,12 +50,11 @@ func (v View) closeShareForm() {
 
 // publishShare delivers only through the result channel that belongs to the
 // current form. ServerStopped drops that channel before a new session starts.
-func (v View) publishShare(invalidate func(), publish func() (share.Share, error)) {
+func (v View) publishShare(invalidate func(), publish func() error) {
 	result := make(chan error, 1)
 	v.publication = result
 	go func() {
-		_, err := publish()
-		result <- err
+		result <- publish()
 		invalidate()
 	}()
 }
@@ -63,7 +66,7 @@ func (v View) finishPublication() {
 		p.publication = nil
 		if p.form.open {
 			if err != nil {
-				p.form.issue = "无法共享文件：" + err.Error()
+				p.form.issue = fmt.Sprintf("无法添加 %s\n%s", p.form.files[p.form.index], err)
 			} else {
 				v.nextShareFile()
 			}

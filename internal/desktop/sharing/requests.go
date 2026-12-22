@@ -22,7 +22,7 @@ func fileRequestStatus(c *ui.Context, file share.Share) {
 	default:
 		return
 	}
-	ui.Text(c, status).Role(ui.RoleStatus).TextColor(color).FontWeight(600).Shrink(0)
+	ui.Text(c, status).PassThrough().Role(ui.RoleStatus).TextColor(color).FontWeight(600).Shrink(0)
 }
 
 func fileRestrictionTags(c *ui.Context, file share.Share) {
