@@ -11,8 +11,9 @@ import (
 )
 
 type historyDocument struct {
-	Files  map[string]*fileHistory `json:"files"`
-	Groups map[string]Group        `json:"groups"`
+	Files       map[string]*fileHistory `json:"files"`
+	Groups      map[string]Group        `json:"groups"`
+	ManualOrder *bool                   `json:"manualOrder,omitzero"`
 }
 
 func validateOpaqueID(kind, id string) error {
@@ -136,9 +137,15 @@ func Open(path string) (*Store, error) {
 		return nil, fmt.Errorf("下载历史 %q 缺少文件或分组列表", path)
 	}
 	s.files, s.groups = document.Files, document.Groups
+	s.manualOrder = document.ManualOrder
 	if err := validateGroups(s.groups); err != nil {
 		return nil, fmt.Errorf("下载历史 %q 的分组无效（%w）", path, err)
 	}
+	type slot struct {
+		groupID  string
+		position uint64
+	}
+	positions := make(map[slot]string)
 	linkIDs := make(map[string]string)
 	entryKeys := make(map[string]string)
 	for key, entry := range s.files {
@@ -156,6 +163,16 @@ func Open(path string) (*Store, error) {
 		}
 		if err := validateMembership(entry.Membership, s.groups); err != nil {
 			return nil, fmt.Errorf("下载历史 %q 的文件 %q 的分组无效（%w）", path, key, err)
+		}
+		if (entry.Position > 0) != (s.manualOrder != nil) {
+			return nil, fmt.Errorf("下载历史 %q 的文件 %q 排序位置无效", path, key)
+		}
+		if entry.Position > 0 {
+			at := slot{entry.Membership.GroupID, entry.Position}
+			if previous, exists := positions[at]; exists {
+				return nil, fmt.Errorf("下载历史 %q 的文件 %q 和 %q 排序位置重复", path, previous, key)
+			}
+			positions[at] = key
 		}
 		if entry.Membership.EntryKey != "" {
 			if previous, exists := entryKeys[entry.Membership.EntryKey]; exists {
@@ -190,7 +207,7 @@ func Open(path string) (*Store, error) {
 func (s *Store) save() error {
 	s.revision++
 	if s.path != "" {
-		s.err = writeHistory(s.path, historyDocument{Files: s.files, Groups: s.groups})
+		s.err = writeHistory(s.path, historyDocument{Files: s.files, Groups: s.groups, ManualOrder: s.manualOrder})
 	}
 	return s.err
 }

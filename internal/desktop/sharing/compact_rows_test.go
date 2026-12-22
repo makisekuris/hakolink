@@ -20,7 +20,7 @@ func compactSharedFileView(file share.Share, width, height int) *ui.Tester {
 	}
 	return ui.NewTester(func(c *ui.Context) {
 		c.SetTheme(components.Theme(c.Theme()))
-		ui.Column(c).Fill().Padding(22, 24).Children(func() { v.file(c, file) })
+		ui.Column(c).Fill().Padding(22, 24).Children(func() { v.file(c, listRow{members: []*share.Share{&file}}) })
 	}, width, height)
 }
 

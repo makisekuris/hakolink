@@ -122,6 +122,7 @@ type Summary struct {
 	File         File
 	Link         Link
 	Membership   Membership
+	Position     uint64 // Saved position in the section, zero until the first manual sort.
 	HasRequests  bool   // Includes interrupted attempts that sent zero bytes.
 	UsedRequests uint64 // Consumed from the latest link's allowance.
 	Completed    uint64
@@ -132,6 +133,7 @@ type fileHistory struct {
 	File         File        `json:"file"`
 	Link         Link        `json:"link,omitzero"`
 	Membership   Membership  `json:"membership,omitzero"`
+	Position     uint64      `json:"position,omitzero"`
 	Downloads    []*Download `json:"downloads,omitempty"`
 	UsedRequests uint64      `json:"usedRequests,omitzero"`
 	completed    uint64
@@ -140,7 +142,7 @@ type fileHistory struct {
 
 func (f *fileHistory) summary() Summary {
 	return Summary{
-		File: f.File, Link: f.Link, Membership: f.Membership, HasRequests: len(f.Downloads) > 0,
+		File: f.File, Link: f.Link, Membership: f.Membership, Position: f.Position, HasRequests: len(f.Downloads) > 0,
 		UsedRequests: f.UsedRequests, Completed: f.completed, BytesSent: f.bytesSent,
 	}
 }

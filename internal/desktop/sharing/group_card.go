@@ -14,14 +14,13 @@ import (
 // expanded group still builds only the cards in and near the viewport.
 type listRow struct {
 	group   history.Group
-	file    *share.Share
-	members []*share.Share // header only
-	last    bool
+	members []*share.Share
+	index   int // Section-relative index, or -1 for its header.
 }
 
 func (r listRow) key() any {
-	if r.file != nil {
-		return r.file.Path
+	if r.index >= 0 {
+		return r.members[r.index].Path
 	}
 	type headerKey string
 	return headerKey(r.group.ID)
@@ -37,45 +36,47 @@ func (v View) listRows(files []share.Share) []listRow {
 		members[id] = append(members[id], &files[i])
 	}
 	rows := make([]listRow, 0, len(files)+len(v.groups)+1)
+	appendSection := func(g history.Group) {
+		section := members[g.ID]
+		if len(v.groups) > 0 {
+			rows = append(rows, listRow{group: g, members: section, index: -1})
+			if v.collapsed[g.ID] {
+				return
+			}
+		}
+		for i := range section {
+			rows = append(rows, listRow{group: g, members: section, index: i})
+		}
+	}
 	for _, g := range v.groups {
 		if v.revealGroup == g.ID {
 			v.list.ScrollTo(len(rows), ui.Start)
 			v.revealGroup = ""
 		}
-		children := members[g.ID]
-		showFiles := len(children) > 0 && !v.collapsed[g.ID]
-		rows = append(rows, listRow{group: g, members: children, last: !showFiles})
-		if showFiles {
-			for i, f := range children {
-				rows = append(rows, listRow{group: g, file: f, last: i == len(children)-1})
-			}
-		}
+		appendSection(g)
 	}
-	if len(v.groups) > 0 && len(members[""]) > 0 {
-		rows = append(rows, listRow{members: members[""]})
-	}
-	for _, f := range members[""] {
-		rows = append(rows, listRow{file: f})
+	if len(members[""]) > 0 {
+		appendSection(history.Group{})
 	}
 	return rows
 }
 
 func (v View) listRow(c *ui.Context, row listRow, first bool) {
 	if len(v.groups) == 0 {
-		v.file(c, *row.file)
+		v.file(c, row)
 		return
 	}
 	t := c.Theme()
 	if row.group.ID == "" {
 		ui.Column(c).PaddingTop(8).Children(func() {
-			if row.file == nil {
+			if row.index < 0 {
 				heading := ui.Row(c).Radius(6).Padding(6, 8)
 				v.groupDropArea(heading, history.Group{})
 				heading.Children(func() {
 					ui.Textf(c, "未分组 · %d", len(row.members)).FontSize(13).FontWeight(600).TextColor(t.TextMuted)
 				})
 			} else {
-				v.file(c, *row.file)
+				v.file(c, row)
 			}
 		})
 		return
@@ -83,26 +84,26 @@ func (v View) listRow(c *ui.Context, row listRow, first bool) {
 
 	const fileInset = 8
 	shell := ui.Column(c).BorderColor(t.Border.Mix(t.TextMuted, .16)).Background(t.SurfaceHover)
-	if row.file == nil {
+	if row.index < 0 {
 		if !first {
 			shell.MarginTop(10)
 		}
 		shell.Padding(8, fileInset+components.TransferCardInset, 8, 10).BorderWidth(1).Radius(12)
-		if !row.last {
+		if len(row.members) > 0 && !v.collapsed[row.group.ID] {
 			shell.BorderWidth(1, 1, 0, 1).Radius(12, 12, 0, 0)
 		}
 	} else {
 		shell.Padding(0, fileInset, 8).BorderWidth(0, 1)
-		if row.last {
+		if row.index == len(row.members)-1 {
 			shell.BorderWidth(0, 1, 1, 1).Radius(0, 0, 12, 12)
 		}
 	}
 	v.groupDropArea(shell, row.group)
 	shell.Children(func() {
-		if row.file == nil {
+		if row.index < 0 {
 			v.groupHeader(c, row.group, row.members)
 		} else {
-			v.file(c, *row.file)
+			v.file(c, row)
 		}
 	})
 }

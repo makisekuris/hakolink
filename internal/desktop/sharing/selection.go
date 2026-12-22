@@ -58,6 +58,8 @@ func (v View) groupActions(c *ui.Context, add func() ui.Element, empty bool) {
 	ui.Box(c).Grow(1)
 	if selecting {
 		v.selectionActions(c)
+	} else {
+		v.orderMenu(c)
 	}
 	components.SelectionButton(c.Key("select"), selecting, v.busy()).OnClick(func() {
 		if selecting {
@@ -167,9 +169,13 @@ func (v View) moreMenu(c *ui.Context, name string, styleItem func(ui.Element), b
 		PopoverMenuButton(build, ui.PopoverMenuButtonOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd, Item: styleItem})
 }
 
-func (v View) fileMenu(c *ui.Context, row *history.Summary) {
+func (v View) fileMenu(c *ui.Context, row *history.Summary, card listRow) {
 	v.moreMenu(c, row.File.Name, nil, func(m *ui.Menu) {
 		picked := selection{row.File.Path: *row}
+		if v.manualOrder && len(card.members) > 1 {
+			v.orderActions(c, m, card, picked)
+			m.Separator()
+		}
 		grouped := row.Membership.GroupID != ""
 		if v.canMove(picked) {
 			label := "加入分组"

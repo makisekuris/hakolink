@@ -25,6 +25,39 @@ func createTestGroup(t *testing.T, s *Server, name string, rows []history.Summar
 	return group
 }
 
+func TestDesktopReorderKeepsGroupPageAndDownloadLinks(t *testing.T) {
+	s := handlerServer(t)
+	path, direct := addFile(t, s, "first.txt", []byte("first"))
+	second, _ := addFile(t, s, "second.txt", []byte("second"))
+	group := createTestGroup(t, s, "Files", s.store.Files())
+	member := groupMemberPath(group, summaryForPath(t, s, path))
+	if err := s.store.SetManualOrder(true); err != nil {
+		t.Fatal(err)
+	}
+	undo, err := s.store.ReorderFilesWithUndo([]history.Summary{summaryForPath(t, s, path)}, group,
+		history.Insertion{Neighbor: summaryForPath(t, s, second), After: true})
+	if err != nil || undo == nil || s.store.Catalog().Files[0].File.Path != second {
+		t.Fatalf("desktop reorder failed: %v", err)
+	}
+	page := request(s, "GET", GroupLinkPath(group), nil)
+	body := page.Body.String()
+	if page.Code != 200 || strings.Index(body, "first.txt") < 0 || strings.Index(body, "first.txt") >= strings.Index(body, "second.txt") {
+		t.Fatal("the recipient page lost name order")
+	}
+	if got := request(s, "GET", member, nil); got.Code != 200 || got.Body.String() != "first" {
+		t.Fatalf("original member URL after reorder: %d", got.Code)
+	}
+	if err := s.store.UndoMove(undo); err != nil {
+		t.Fatal(err)
+	}
+	if got := request(s, "GET", direct.LinkPath, nil); got.Code != 200 || got.Body.String() != "first" {
+		t.Fatalf("direct download after undo: %d", got.Code)
+	}
+	if row := summaryForPath(t, s, path); row.Completed != 2 || groupMemberPath(group, row) != member {
+		t.Fatalf("reorder or undo changed the URL or download history: %+v", row)
+	}
+}
+
 func TestGroupPageAndMemberShareTheDirectAllowance(t *testing.T) {
 	s := handlerServer(t)
 	path, direct := addLimitedFile(t, s, "report.txt", []byte("abcdef"), history.ShareLimits{MaxRequests: 2})

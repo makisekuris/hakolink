@@ -42,9 +42,10 @@ type View struct {
 	Visibility networkview.Visibility
 
 	// Files prepares this frame's saved rows for both the list and dialogs.
-	groups []history.Group
-	saved  map[string]*history.Summary
-	drag   *dragFrame
+	groups      []history.Group
+	saved       map[string]*history.Summary
+	manualOrder bool
+	drag        *dragFrame
 }
 
 func (p *Panel) busy() bool {

@@ -31,7 +31,7 @@ func (v View) List(c *ui.Context, files []share.Share, blockDrops bool) {
 			hint = *pathHint
 		}
 		p.list.Key = func(i int) any { return rows[i].key() }
-		v.drag = fileDrags(zone, allowDrops && len(v.groups) > 0)
+		v.drag = fileDrags(zone, allowDrops && (len(v.groups) > 0 || v.manualOrder && len(v.saved) > 1))
 		components.TransferList(c, &p.list, len(rows), components.TransferListOptions{
 			Label: "共享文件列表", ToolbarLabel: "共享文件操作", EmptyHint: hint,
 			AddLabel: "添加共享", AddTooltip: "选择文件，也可拖入文件或文件夹",
@@ -65,7 +65,8 @@ type fileLinkControl struct {
 	status, hint              string
 }
 
-func (v View) file(c *ui.Context, file share.Share) {
+func (v View) file(c *ui.Context, row listRow) {
+	file := *row.members[row.index]
 	p := v.Panel
 	link := p.fileLinkControl(file, v.Server() != nil)
 	saved := v.saved[file.Path]
@@ -125,7 +126,7 @@ func (v View) file(c *ui.Context, file share.Share) {
 			})
 		})
 		if saved != nil {
-			v.fileMenu(c, saved)
+			v.fileMenu(c, saved, row)
 		}
 		components.RemoveButton(c.Key("remove"), file.Name, p.busy()).Description(file.Path).
 			OnClick(func() {
@@ -133,6 +134,9 @@ func (v View) file(c *ui.Context, file share.Share) {
 			})
 	}, nil)
 	if v.drag != nil && saved != nil {
+		if v.manualOrder {
+			v.dragTarget(c, card, row.group, &row)
+		}
 		v.dragSurface(c, card, *saved)
 	}
 }

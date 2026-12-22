@@ -1,15 +1,13 @@
 package history
 
-import (
-	"errors"
-	"slices"
-)
+import "errors"
 
 // MoveChange records one changed file after the move and its prior group.
 // PreviousGroupID is empty for a previously ungrouped file.
 type MoveChange struct {
-	Current         Summary
-	PreviousGroupID string
+	Current          Summary
+	PreviousGroupID  string
+	previousPosition uint64
 }
 
 // MoveUndo is valid only in its originating store. The store keeps the
@@ -20,9 +18,15 @@ type MoveUndo struct {
 	changes  []MoveChange
 }
 
-// Changes returns a copy so a caller cannot modify the restore destinations.
+// Changes returns the files that changed membership. A pure reorder has none.
 func (u *MoveUndo) Changes() []MoveChange {
-	return slices.Clone(u.changes)
+	var moved []MoveChange
+	for _, change := range u.changes {
+		if change.PreviousGroupID != change.Current.Membership.GroupID {
+			moved = append(moved, change)
+		}
+	}
+	return moved
 }
 
 // MoveFilesWithUndo validates a drag snapshot and moves all changed members
@@ -40,15 +44,27 @@ func (s *Store) MoveFilesWithUndo(selection []Summary, target Group) (*MoveUndo,
 	if err != nil || len(entries) == 0 {
 		return nil, err
 	}
-	changes := make([]MoveChange, len(entries))
-	for i, entry := range entries {
-		changes[i].PreviousGroupID = entry.Membership.GroupID
-	}
-	if err := s.saveGroupEditLocked(s.groups, entries, target.ID); err != nil {
+	edits, err := s.appendToSectionLocked(entries, target.ID)
+	if err != nil {
 		return nil, err
 	}
-	for i, entry := range entries {
-		changes[i].Current = entry.summary()
+	return s.saveMoveLocked(edits)
+}
+
+func (s *Store) saveMoveLocked(edits []placement) (*MoveUndo, error) {
+	if len(edits) == 0 {
+		return nil, nil
+	}
+	changes := make([]MoveChange, len(edits))
+	for i, edit := range edits {
+		changes[i].PreviousGroupID = edit.entry.Membership.GroupID
+		changes[i].previousPosition = edit.entry.Position
+	}
+	if err := s.savePlacementsLocked(s.groups, edits); err != nil {
+		return nil, err
+	}
+	for i, edit := range edits {
+		changes[i].Current = edit.entry.summary()
 	}
 	s.lastMove = s.revision
 	return &MoveUndo{store: s, revision: s.lastMove, changes: changes}, nil
@@ -62,23 +78,22 @@ func (s *Store) UndoMove(undo *MoveUndo) error {
 	defer s.mu.Unlock()
 
 	if undo == nil || undo.store != s || undo.revision != s.lastMove {
-		return errors.New("分组已发生变化，无法撤销这次移动")
+		return errors.New("文件列表已发生变化，无法撤销这次移动")
 	}
-	entries := make([]*fileHistory, len(undo.changes))
+	edits := make([]placement, len(undo.changes))
 	for i, change := range undo.changes {
 		current := change.Current
 		entry := s.files[current.File.Path]
 		// Exhaustion may have closed a share. Keep it closed. A newly
 		// enabled link would require a different access confirmation.
-		if entry == nil || !sameSelection(entry, current) || (entry.Link.Enabled && !current.Link.Enabled) {
+		moving := current.Membership.GroupID != change.PreviousGroupID
+		if entry == nil || !sameSelectionAtPosition(entry, current) || (moving && entry.Link.Enabled && !current.Link.Enabled) {
 			return ErrGroupMemberChanged
 		}
 		if _, ok := s.groups[change.PreviousGroupID]; !ok && change.PreviousGroupID != "" {
 			return errors.New("原分组已不存在，无法撤销移动")
 		}
-		entries[i] = entry
+		edits[i] = placement{entry, change.PreviousGroupID, change.previousPosition}
 	}
-	return s.saveMembershipsLocked(s.groups, entries, func(i int) string {
-		return undo.changes[i].PreviousGroupID
-	})
+	return s.savePlacementsLocked(s.groups, edits)
 }

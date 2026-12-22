@@ -1,6 +1,7 @@
 package sharing
 
 import (
+	"fmt"
 	"maps"
 
 	"github.com/egoist/mygo/ui"
@@ -14,12 +15,6 @@ import (
 type draggedPath string
 
 const fileDragThreshold = 10 // DIPs from the press, in any direction.
-
-type dragHover struct {
-	source draggedPath
-	target history.Group
-	over   bool // The zero Group is a real target only over a removal area.
-}
 
 type dragState struct {
 	pressed draggedPath
@@ -35,8 +30,9 @@ func (s *dragState) accepts(path draggedPath, ok bool) bool {
 
 type dragFrame struct {
 	*dragState
-	areas   groupDropAreas
-	surface ui.Element
+	areas      groupDropAreas
+	surface    ui.Element
+	next, drop dragHover
 }
 
 func fileDrags(zone ui.Element, enabled bool) *dragFrame {
@@ -98,7 +94,23 @@ func (v View) dragToolbar(c *ui.Context, files []share.Share) {
 	picked := v.drag.picked
 	canUngroup := !picked.allIn("")
 	hint := "拖到分组上 · Esc 取消"
-	if h.over && (h.target.ID != "" || canUngroup) {
+	if v.manualOrder {
+		hint = "拖到文件上调整顺序 · Esc 取消"
+	}
+	switch h.action {
+	case insertAtCard:
+		side := "前面"
+		if h.insert.After {
+			side = "后面"
+		}
+		hint = fmt.Sprintf("调整顺序 · 放在「%s」%s", h.insert.Neighbor.File.Name, side)
+	case keepPosition:
+		if v.manualOrder {
+			hint = "调整顺序 · 当前位置不变"
+		} else if h.target.ID != "" {
+			hint = "已在此分组中"
+		}
+	case changeSection:
 		hint = v.moveImpact(files, picked, h.target.ID).preview(h.target)
 	}
 	dragHint(c, hint)
@@ -128,19 +140,14 @@ func (v View) finishDragFrame(c *ui.Context, zone ui.Element, files []share.Shar
 	// testing until the file gesture activates, including between frames.
 	ui.Box(c.Key("pending-file-press")).Absolute().Fill().AccessHidden(true).
 		HitTest(func(_, _ float32, _ ui.Rect) bool { return d.pressed != "" && !d.active })
-	var next, drop dragHover
 	if d.accepts(ui.DragOver[draggedPath](zone)) {
-		next.source = d.pressed
+		d.next.source = d.pressed
 	}
 	for _, area := range d.areas {
-		if d.accepts(ui.DragOver[draggedPath](area.shell)) {
-			next = dragHover{source: d.pressed, target: area.group, over: true}
-		}
-		if d.accepts(ui.Drop[draggedPath](area.shell)) {
-			drop = dragHover{source: d.pressed, target: area.group, over: true}
-		}
+		v.dragTarget(c, area.shell, area.group, nil)
 	}
-	if next.over && !d.picked.allIn(next.target.ID) {
+	next, drop := d.next, d.drop
+	if next.action == changeSection {
 		d.areas.highlight(c.Theme(), next.target.ID)
 	}
 	// The card tracks the drag over other parts of the window. Once it
@@ -158,7 +165,10 @@ func (v View) finishDragFrame(c *ui.Context, zone ui.Element, files []share.Shar
 		d.hover = next
 		c.Invalidate()
 	}
-	if drop.over {
+	switch drop.action {
+	case insertAtCard:
+		v.reorderFiles(c, d.picked, drop.target, drop.insert)
+	case changeSection:
 		v.dropFiles(c, files, d.picked, drop.target)
 	}
 	if _, held := d.surface.PressedButton(); !held && next.source == "" {

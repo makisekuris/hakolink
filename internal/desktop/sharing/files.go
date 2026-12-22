@@ -2,7 +2,6 @@ package sharing
 
 import (
 	"slices"
-	"strings"
 
 	"hakolink/internal/history"
 	"hakolink/internal/share"
@@ -20,6 +19,7 @@ func (v *View) Files() []share.Share {
 		catalog = v.History.Catalog()
 	}
 	v.groups = catalog.Groups
+	v.manualOrder = catalog.ManualOrder
 	v.saved = make(map[string]*history.Summary, len(catalog.Files))
 	for i := range catalog.Files {
 		row := &catalog.Files[i]
@@ -30,7 +30,7 @@ func (v *View) Files() []share.Share {
 	if server := v.Server(); server != nil {
 		live = server.Snapshot()
 	}
-	files := FilesByPath(catalog.Files, live)
+	files := mergeFiles(catalog, live)
 	if p.sources != nil {
 		p.sources.merge(files)
 	}
@@ -44,6 +44,11 @@ func hasShareLink(file share.Share) bool {
 // FilesByPath merges the saved history with live links. A path has at most one
 // current link, but an older revoked link can still have readers draining.
 func FilesByPath(saved []history.Summary, live []share.Share) []share.Share {
+	return mergeFiles(history.Catalog{Files: saved}, live)
+}
+
+func mergeFiles(catalog history.Catalog, live []share.Share) []share.Share {
+	saved := catalog.Files
 	rows := make([]share.Share, 0, len(saved)+len(live))
 	byPath := make(map[string]int, len(saved)+len(live))
 	for _, summary := range saved {
@@ -75,11 +80,14 @@ func FilesByPath(saved []history.Summary, live []share.Share) []share.Share {
 			row.BytesSent += link.BytesSent
 		}
 	}
-	slices.SortFunc(rows, func(a, b share.Share) int {
-		if cmp := strings.Compare(a.Name, b.Name); cmp != 0 {
-			return cmp
-		}
-		return strings.Compare(a.Path, b.Path)
+	byName := rows
+	if catalog.ManualOrder {
+		// The catalog already orders saved rows. Only live links
+		// appended by the merge need a deterministic display order.
+		byName = rows[len(saved):]
+	}
+	slices.SortFunc(byName, func(a, b share.Share) int {
+		return a.File.CompareName(b.File)
 	})
 	return rows
 }

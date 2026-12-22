@@ -65,10 +65,6 @@ func (v View) moveImpact(files []share.Share, picked selection, target string) m
 
 func (m moveImpact) preview(target history.Group) string {
 	switch {
-	case m.changed == 0 && target.ID == "":
-		return "文件已在未分组列表中"
-	case m.changed == 0:
-		return "已在此分组中"
 	case target.ID == "" && m.closes > 0:
 		return fmt.Sprintf("移出 %d 个文件 · %d 个原分组的链接将关闭", m.changed, m.closes)
 	case target.ID == "":
@@ -104,8 +100,6 @@ func (v View) commitDrop(c *ui.Context, picked selection, target history.Group, 
 	if err != nil || undo == nil {
 		return err
 	}
-	p := v.Panel
-	p.selected = nil
 	title := fmt.Sprintf("已将 %d 个文件移出分组", impact.changed)
 	if target.ID != "" {
 		title = fmt.Sprintf("已将 %d 个文件移至「%s」", impact.changed, target.Name)
@@ -114,11 +108,19 @@ func (v View) commitDrop(c *ui.Context, picked selection, target history.Group, 
 	if impact.closes > 0 {
 		detail = fmt.Sprintf("%d 个原分组的链接已关闭。", impact.closes)
 	}
+	v.offerUndo(c, undo, title, detail)
+	return nil
+}
+
+const moveToastID = "share-move"
+
+func (v View) offerUndo(c *ui.Context, undo *history.MoveUndo, title, detail string) {
+	p := v.Panel
+	p.selected = nil
 	c.AddToast(ui.Toast{
-		ID: "share-move", Title: title, Description: detail, Timeout: 8 * time.Second,
+		ID: moveToastID, Title: title, Description: detail, Timeout: 8 * time.Second,
 		Action: "撤销", OnAction: func() { p.undoRequest = undo },
 	})
-	return nil
 }
 
 type undoPrompt struct {

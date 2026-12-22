@@ -16,14 +16,15 @@ type reservation struct {
 }
 
 type Store struct {
-	mu       sync.RWMutex
-	path     string
-	files    map[string]*fileHistory
-	groups   map[string]Group
-	active   map[string]reservation
-	revision uint64
-	err      error
-	lastMove uint64 // Revision of the last undoable membership edit, or zero.
+	mu          sync.RWMutex
+	path        string
+	files       map[string]*fileHistory
+	groups      map[string]Group
+	active      map[string]reservation
+	revision    uint64
+	err         error
+	lastMove    uint64 // Revision of the last undoable list edit, or zero.
+	manualOrder *bool  // Nil until manual order has been enabled at least once.
 }
 
 // RecordShare stores a new share generation and resets its request allowance.
@@ -70,7 +71,16 @@ func (s *Store) recordShare(file File, link Link, member *Summary) error {
 		if member != nil || (previous.Link.ID != "" && previous.Link.ID == link.ID) ||
 			(previous.Link.ID == "" && previous.File.sameVersion(file)) {
 			entry.Membership = previous.Membership
+			entry.Position = previous.Position
 		}
+	}
+	appended := s.manualOrder != nil && entry.Position == 0
+	if appended {
+		position, err := s.nextPositionLocked("", 1)
+		if err != nil {
+			return err
+		}
+		entry.Position = position
 	}
 	s.files[file.Path] = entry
 	if err := s.save(); err != nil {
@@ -80,6 +90,10 @@ func (s *Store) recordShare(file File, link Link, member *Summary) error {
 			delete(s.files, file.Path)
 		}
 		return err
+	}
+	if appended {
+		// The new file can occupy a slot vacated by the last move.
+		s.lastMove = 0
 	}
 	return nil
 }
@@ -336,8 +350,15 @@ func (s *Store) Finish(id string, file File, attempt Attempt) error {
 	}
 	entry := s.files[file.Path]
 	if entry == nil {
-		entry = &fileHistory{File: file}
+		position, err := s.nextPositionLocked("", 1)
+		if err != nil {
+			return err
+		}
+		entry = &fileHistory{File: file, Position: position}
 		s.files[file.Path] = entry
+		if position != 0 {
+			s.lastMove = 0
+		}
 	}
 	d := r.download
 	entry.count(d, attempt)

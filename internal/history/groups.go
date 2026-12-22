@@ -29,8 +29,9 @@ type Group struct {
 
 // Catalog is one consistent snapshot of group metadata and file summaries.
 type Catalog struct {
-	Groups []Group
-	Files  []Summary
+	Groups      []Group
+	Files       []Summary
+	ManualOrder bool
 }
 
 func normalizeGroupName(name string) (string, error) {
@@ -107,10 +108,11 @@ func unusedID[V any](existing map[string]V) string {
 	}
 }
 
-// Catalog returns one snapshot that can be rendered without observing a
-// partial membership edit.
+// Catalog returns one consistent snapshot. Manual order follows the
+// group headers and saved positions, with ungrouped files last.
 func (s *Store) Catalog() Catalog {
 	s.mu.RLock()
+	manualOrder := s.manualOrderLocked()
 	groups := make([]Group, 0, len(s.groups))
 	for _, group := range s.groups {
 		groups = append(groups, group)
@@ -123,13 +125,21 @@ func (s *Store) Catalog() Catalog {
 		}
 		return strings.Compare(a.ID, b.ID)
 	})
-	sortSummaries(files)
-	return Catalog{Groups: groups, Files: files}
+	if manualOrder {
+		sortManualSummaries(files, groups)
+	} else {
+		sortSummaries(files)
+	}
+	return Catalog{Groups: groups, Files: files, ManualOrder: manualOrder}
 }
 
 func sameSelection(entry *fileHistory, row Summary) bool {
 	return entry.File.sameVersion(row.File) && entry.File.SharedAt.Equal(row.File.SharedAt) && entry.File.Limits == row.File.Limits &&
 		entry.Link.ID == row.Link.ID && entry.Membership == row.Membership
+}
+
+func sameSelectionAtPosition(entry *fileHistory, row Summary) bool {
+	return sameSelection(entry, row) && entry.Position == row.Position
 }
 
 // CheckGroupMember avoids opening a stale source. The write methods repeat
@@ -164,6 +174,18 @@ func (s *Store) checkGroupLocked(target Group) error {
 // Drags and imports use the saved switch to decide what access to confirm.
 // For those edits, a change to that switch invalidates the selection.
 func (s *Store) selectedFilesLocked(selection []Summary, target string, checkSwitch bool) ([]*fileHistory, error) {
+	entries, err := s.validateFilesLocked(selection, checkSwitch)
+	if err != nil {
+		return nil, err
+	}
+	entries = slices.DeleteFunc(entries, func(entry *fileHistory) bool {
+		return entry.Membership.GroupID == target
+	})
+	s.sortEntriesForMoveLocked(entries)
+	return entries, nil
+}
+
+func (s *Store) validateFilesLocked(selection []Summary, checkSwitch bool) ([]*fileHistory, error) {
 	selected := make([]*fileHistory, 0, len(selection))
 	seen := make(map[string]struct{}, len(selection))
 	for _, row := range selection {
@@ -178,29 +200,64 @@ func (s *Store) selectedFilesLocked(selection []Summary, target string, checkSwi
 		if entry == nil || !sameSelection(entry, row) {
 			return nil, fmt.Errorf("文件 %q 已发生变化，请重新选择", row.File.Path)
 		}
+		if s.manualOrderLocked() && entry.Position != row.Position {
+			return nil, ErrGroupMemberChanged
+		}
 		if checkSwitch && row.Link.Enabled != entry.Link.Enabled {
 			return nil, ErrGroupMemberChanged
 		}
-		if entry.Membership.GroupID != target {
-			selected = append(selected, entry)
-		}
+		selected = append(selected, entry)
 	}
 	return selected, nil
 }
 
-func (s *Store) saveGroupEditLocked(groups map[string]Group, entries []*fileHistory, target string) error {
-	return s.saveMembershipsLocked(groups, entries, func(int) string { return target })
+// A placement changes the group, the position, or both in one save.
+type placement struct {
+	entry    *fileHistory
+	groupID  string
+	position uint64
 }
 
-// A normal move has one destination. Undo can restore a different group for
-// each entry. Update entries in place so single-use reservations stay valid.
-func (s *Store) saveMembershipsLocked(groups map[string]Group, entries []*fileHistory, target func(int) string) error {
-	var keys map[string]struct{}
-	previous := make([]Membership, len(entries))
+func (s *Store) appendToSectionLocked(entries []*fileHistory, target string) ([]placement, error) {
+	first, err := s.nextPositionLocked(target, len(entries))
+	if err != nil {
+		return nil, err
+	}
+	edits := make([]placement, len(entries))
 	for i, entry := range entries {
-		previous[i] = entry.Membership
-		id := target(i)
-		if id == "" {
+		edits[i] = placement{entry: entry, groupID: target}
+		if first != 0 {
+			edits[i].position = first + uint64(i)
+		}
+	}
+	return edits, nil
+}
+
+func (s *Store) saveGroupEditLocked(groups map[string]Group, entries []*fileHistory, target string) error {
+	edits, err := s.appendToSectionLocked(entries, target)
+	if err != nil {
+		return err
+	}
+	return s.savePlacementsLocked(groups, edits)
+}
+
+// Update entries in place so single-use reservations stay valid. Only
+// actual membership changes replace a member URL, including during undo.
+func (s *Store) savePlacementsLocked(groups map[string]Group, edits []placement) error {
+	var keys map[string]struct{}
+	type previousSlot struct {
+		membership Membership
+		position   uint64
+	}
+	previous := make([]previousSlot, len(edits))
+	for i, edit := range edits {
+		entry := edit.entry
+		previous[i] = previousSlot{entry.Membership, entry.Position}
+		entry.Position = edit.position
+		if entry.Membership.GroupID == edit.groupID {
+			continue
+		}
+		if edit.groupID == "" {
 			entry.Membership = Membership{}
 			continue
 		}
@@ -214,14 +271,15 @@ func (s *Store) saveMembershipsLocked(groups map[string]Group, entries []*fileHi
 		}
 		key := unusedID(keys)
 		keys[key] = struct{}{}
-		entry.Membership = Membership{GroupID: id, EntryKey: key}
+		entry.Membership = Membership{GroupID: edit.groupID, EntryKey: key}
 	}
 	oldGroups := s.groups
 	s.groups = groups
 	if err := s.save(); err != nil {
 		s.groups = oldGroups
-		for i, entry := range entries {
-			entry.Membership = previous[i]
+		for i, edit := range edits {
+			edit.entry.Membership = previous[i].membership
+			edit.entry.Position = previous[i].position
 		}
 		return err
 	}
@@ -322,5 +380,6 @@ func (s *Store) DissolveGroup(id string) error {
 			members = append(members, entry)
 		}
 	}
+	s.sortEntriesForMoveLocked(members)
 	return s.saveGroupEditLocked(groups, members, "")
 }
