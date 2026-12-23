@@ -11,6 +11,7 @@ import (
 
 	"github.com/egoist/mygo"
 
+	"hakolink/internal/desktop/locales"
 	"hakolink/internal/desktop/receive"
 	"hakolink/internal/desktop/settings"
 	"hakolink/internal/desktop/sharing"
@@ -109,7 +110,7 @@ func (a *application) watchVolumes(ctx context.Context) {
 	})
 	if err != nil && ctx.Err() == nil {
 		a.window.Update(func() {
-			a.report("无法监听存储卷变化", "下载时仍会校验源文件。\n"+err.Error())
+			a.report(locales.VolumeWatchFailed(), locales.VolumeWatchDetail(err.Error()))
 		})
 	}
 }

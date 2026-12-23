@@ -42,7 +42,7 @@ func TestWatchSourcesSkipsRestoredLiveLinks(t *testing.T) {
 	file := history.File{Path: filepath.Join(t.TempDir(), "archive.bin"), Name: "archive.bin"}
 	live := share.Share{
 		File: file, ID: "saved-link", LinkPath: "/s/saved-link",
-		Source: share.SourceStatus{Kind: share.SourceWaiting, Detail: "正在等待外置存储恢复。"},
+		Source: share.SourceStatus{Kind: share.SourceWaiting, Err: share.ErrVolumeDetached},
 	}
 	panel := &Panel{}
 	panel.WatchSources(func(func()) { t.Fatal("restored link was archived for a duplicate check") }, []history.Summary{{File: file}}, []share.Share{live})
@@ -83,7 +83,7 @@ func TestWaitingLinkKeepsOriginalURLWithoutDownloadActions(t *testing.T) {
 	file := share.Share{
 		File: history.File{Name: "archive.bin", Path: "/vol/archive.bin"},
 		ID:   "saved-link", LinkPath: "/s/saved-link", UsedRequests: 2,
-		Source: share.SourceStatus{Kind: share.SourceWaiting, Detail: "正在等待外置存储恢复。"},
+		Source: share.SourceStatus{Kind: share.SourceWaiting, Err: share.ErrVolumeDetached},
 	}
 	panel := &Panel{}
 	view := ui.NewTester(func(c *ui.Context) {
@@ -97,7 +97,7 @@ func TestWaitingLinkKeepsOriginalURLWithoutDownloadActions(t *testing.T) {
 	if _, ok := view.AccessByRole(ui.RoleButton, "分享 / 复制 "+file.Name+" 的链接"); ok {
 		t.Fatal("waiting link exposed a copy action")
 	}
-	if !strings.Contains(switchControl.Description, file.Source.Detail) {
-		t.Fatalf("waiting link explanation = %q, want %q", switchControl.Description, file.Source.Detail)
+	if !strings.Contains(switchControl.Description, SourceReason(file.Source)) {
+		t.Fatalf("waiting link explanation = %q, want %q", switchControl.Description, SourceReason(file.Source))
 	}
 }

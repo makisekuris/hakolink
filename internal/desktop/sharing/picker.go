@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo"
 
+	"hakolink/internal/desktop/locales"
 	"hakolink/internal/history"
 )
 
@@ -25,14 +26,14 @@ func (v View) choosePaths(folder bool, target history.Group) {
 		return
 	}
 	v.picking = true
-	kind := "文件"
+	kind := locales.ShareFileKind()
 	if folder {
-		kind = "文件夹"
+		kind = locales.ShareFolderKind()
 	}
 	window := v.Window
 	go func() {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
-			Parent: window, Title: "选择要共享的" + kind, ButtonLabel: "选择", Multiple: !folder, Directory: folder,
+			Parent: window, Title: locales.ShareSelectToShare(kind), ButtonLabel: locales.ShareSelect(), Multiple: !folder, Directory: folder,
 		})
 		window.Update(func() {
 			if v.Server() != server {
@@ -40,7 +41,7 @@ func (v View) choosePaths(folder bool, target history.Group) {
 			}
 			v.picking = false
 			if err != nil {
-				v.Report("无法选择"+kind, err.Error())
+				v.Report(locales.ShareUnableToSelect(kind), locales.Error(err))
 				return
 			}
 			if folder && len(paths) != 0 {
@@ -76,7 +77,7 @@ func (v View) sharePaths(paths []string) {
 	for _, path := range paths {
 		absolute, err := filepath.Abs(path)
 		if err != nil {
-			v.Report("无法选择文件", err.Error())
+			v.Report(locales.ShareUnableToSelect(locales.ShareFileKind()), locales.Error(err))
 			return
 		}
 		if _, selected := f.saved[absolute]; !selected {

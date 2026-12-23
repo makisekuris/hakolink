@@ -31,13 +31,29 @@ func Loopback() Address {
 	return Address{Prefix: loopbackPrefix, Label: "仅本机"}
 }
 
+// InterfaceError identifies the device whose addresses could not be read.
+// An empty name means the list of devices itself was unavailable.
+type InterfaceError struct {
+	Name string
+	Err  error
+}
+
+func (e InterfaceError) Error() string {
+	if e.Name == "" {
+		return fmt.Sprintf("读取网络接口: %v", e.Err)
+	}
+	return fmt.Sprintf("读取网络接口 %s: %v", e.Name, e.Err)
+}
+
+func (e InterfaceError) Unwrap() error { return e.Err }
+
 // Discover returns each distinct private IPv4 address on an active interface,
 // followed by Loopback. If an interface cannot be read, the other addresses
 // remain usable and the error identifies the failed lookup.
 func Discover() ([]Address, error) {
 	interfaces, err := net.Interfaces()
 	if err != nil {
-		return []Address{Loopback()}, fmt.Errorf("读取网络接口: %w", err)
+		return []Address{Loopback()}, InterfaceError{Err: err}
 	}
 	return discover(interfaces, (*net.Interface).Addrs, hardwarePortLabels())
 }
@@ -51,7 +67,7 @@ func discover(interfaces []net.Interface, addrs func(*net.Interface) ([]net.Addr
 		}
 		assigned, err := addrs(&iface)
 		if err != nil {
-			failures = append(failures, fmt.Errorf("读取网络接口 %s: %w", iface.Name, err))
+			failures = append(failures, InterfaceError{Name: iface.Name, Err: err})
 		}
 		label := cmp.Or(labels[iface.Name], iface.Name)
 		for _, addr := range assigned {

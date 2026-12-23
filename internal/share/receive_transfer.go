@@ -62,7 +62,7 @@ func (s *Server) receiveTransfer(ctx context.Context, session *receiveSession, i
 	s.mu.Lock()
 	file := &session.Files[fileIndex]
 	if err != nil {
-		file.Status, file.Error = ReceiveFailed, err.Error()
+		file.Status, file.Err = ReceiveFailed, err
 	} else {
 		file.Status, file.SavedName = ReceiveSaved, savedName
 	}

@@ -6,6 +6,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"hakolink/internal/desktop/components"
+	"hakolink/internal/desktop/locales"
 	"hakolink/internal/share"
 )
 
@@ -18,10 +19,10 @@ type removalDialog struct {
 
 func (v View) removalDialog(c *ui.Context) {
 	d := &v.removal
-	const title = "从列表删除接收会话？"
-	message := "此会话将停止接收新上传。已开始的上传可以继续，已保存的文件会保留。"
+	title := locales.ReceiveRemoveTitle()
+	message := locales.ReceiveRemoveActiveDescription()
 	if v.currentNumbers[d.path] != d.number {
-		message = "此会话已归档。删除记录后，已保存的文件会保留。"
+		message = locales.ReceiveRemoveArchivedDescription()
 	}
 	components.ConfirmRemoval(c.Key("confirm-receive-removal"), &d.open, title, message, func() {
 		ui.Text(c, sessionName(d.number)).FontWeight(600).Shrink(0)
@@ -33,7 +34,7 @@ func (v View) confirmRemoval() {
 	d := &v.removal
 	if v.currentNumbers[d.path] == d.number {
 		if d.server == nil || d.server != v.Server() {
-			v.Toast("会话状态已变更，请查看当前状态")
+			v.Toast(locales.ReceiveServiceChanged())
 			return
 		}
 		d.server.RemoveReceive(d.path)

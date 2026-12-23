@@ -2,6 +2,7 @@
 Type=Application
 Name=HakoLink
 Comment=Send and receive files on the local network
+Comment[ja]=ローカルネットワーク上でファイルを送受信します
 Comment[zh_CN]=在局域网中发送和接收文件
 Exec=hakolink-desktop
 Icon=hakolink-desktop

@@ -36,6 +36,12 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends libpangocairo-1.0-0 fonts-dejavu-core fonts-noto-cjk
+      - name: Check desktop translations
+        if: runner.os == 'Linux'
+        run: |
+          make i18n-check
+          make i18n
+          git diff --exit-code -- internal/desktop/locales/catalog_gen.go
       - name: Run Go tests
         run: go test ./...
       - name: Run Go vet

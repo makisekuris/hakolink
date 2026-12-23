@@ -1,6 +1,10 @@
 package components
 
-import "github.com/egoist/mygo/ui"
+import (
+	"github.com/egoist/mygo/ui"
+
+	"hakolink/internal/desktop/locales"
+)
 
 // FormDialogWidth keeps input columns aligned across transfer dialogs.
 const FormDialogWidth = 490
@@ -41,7 +45,7 @@ func FieldError(c *ui.Context, input ui.Element, err error) ui.Element {
 	if err == nil {
 		return ui.Element{}
 	}
-	message := ui.Text(c, err.Error()).Role(ui.RoleAlert).TextColor(c.Theme().Danger).FontSize(13)
+	message := ui.Text(c, locales.Error(err)).Role(ui.RoleAlert).TextColor(c.Theme().Danger).FontSize(13)
 	input.Invalid(true).ErrorMessage(message).BorderColor(c.Theme().Danger)
 	return message
 }

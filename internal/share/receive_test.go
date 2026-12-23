@@ -359,7 +359,7 @@ func TestStopServiceInterruptsReceive(t *testing.T) {
 		if state.Status != ReceiveRevoked || s.Links(state.LinkPath) != nil || len(state.Files) != 1 || state.Files[0].Status != ReceiveFailed {
 			t.Fatalf("after stop = %+v", state)
 		}
-		if file := state.Files[0]; file.FinishedAt.Before(file.StartedAt) || file.Error == "" {
+		if file := state.Files[0]; file.FinishedAt.Before(file.StartedAt) || file.Err == nil {
 			t.Fatalf("failed transfer did not record its result: %+v", file)
 		}
 		if entries, err := os.ReadDir(state.Directory); err != nil || len(entries) != 0 {

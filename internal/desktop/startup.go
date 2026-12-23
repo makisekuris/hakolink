@@ -6,10 +6,10 @@ import (
 	"path/filepath"
 
 	"github.com/egoist/mygo"
-	_ "github.com/egoist/mygo/locales/zh-Hans"
 	"github.com/egoist/mygo/ui"
 
 	"hakolink/internal/desktop/components"
+	"hakolink/internal/desktop/locales"
 	"hakolink/internal/desktop/settings"
 	"hakolink/internal/history"
 	"hakolink/internal/lan"
@@ -26,7 +26,6 @@ func Run(addresses func() ([]lan.Address, error)) error {
 	// Its path overrides use the directory as supplied, without creating it.
 	mygo.App.SetPath(mygo.PathLogs, dataDir)
 	mygo.App.SetPath(mygo.PathUserData, dataDir)
-	mygo.App.SetLanguages("zh-Hans")
 
 	a := &application{addresses: addresses, startupMark: &startupMark{}}
 	mygo.App.OnSecondInstance(func([]string, string) {
@@ -44,6 +43,9 @@ func Run(addresses func() ([]lan.Address, error)) error {
 		if a.history == nil {
 			mygo.App.Quit()
 			return
+		}
+		if err := restoreFolderLanguage(dataDir, a.history.DataDirectory()); err != nil {
+			a.report(locales.DataLanguageFailed(), err.Error())
 		}
 		a.initReceiveDirectory()
 		a.initNotifications()
@@ -98,15 +100,15 @@ func pickDataDirectory(issue error) (string, error) {
 	if issue != nil {
 		_, err := mygo.Dialog.Message(mygo.MessageOptions{
 			Type: mygo.MessageWarning, Title: appName,
-			Message: "无法使用这个数据文件夹，请重新选择。", Detail: issue.Error(),
+			Message: locales.DataChooseAgain(), Detail: locales.Error(issue),
 		})
 		if err != nil {
 			return "", errors.Join(issue, err)
 		}
 	}
 	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
-		Title: "选择 HakoLink 数据文件夹", ButtonLabel: "使用此文件夹",
-		Message:   "设置和分享历史会保存在这里。收到的文件默认存入系统下载文件夹。",
+		Title: locales.DataChoose(), ButtonLabel: locales.DataUse(),
+		Message:   locales.DataExplanation(),
 		Directory: true, CreateDirectories: true,
 	})
 	if err != nil || len(paths) == 0 {

@@ -3,7 +3,6 @@ package share
 import (
 	"crypto/rand"
 	"errors"
-	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -28,7 +27,8 @@ const (
 type ReceivedFile struct {
 	ID                         uint64 // Unique within one running server.
 	Name, SavedName, Directory string
-	IP, Error                  string
+	IP                         string
+	Err                        error // Set for failed uploads.
 	Status                     ReceiveStatus
 	StartedAt, FinishedAt      time.Time // FinishedAt is zero until the final result is known.
 	Bytes, Total               int64     // Total is -1 for a request with no declared length.
@@ -114,24 +114,24 @@ func (s *Server) OpenReceive(options ReceiveOptions) (string, error) {
 		return "", err
 	}
 	if !filepath.IsAbs(options.Directory) {
-		return "", errors.New("接收目录必须是绝对路径")
+		return "", ErrReceiveDirectoryAbsolute
 	}
 	if options.Lifetime < 0 {
-		return "", errors.New("接收链接有效期不能为负数")
+		return "", ErrReceiveLifetimeNegative
 	}
 	if options.MaxBytes <= 0 {
-		return "", errors.New("单文件大小上限必须大于零")
+		return "", ErrReceiveMaxBytesPositive
 	}
 	space, err := ReceiveDirectorySpace(options.Directory)
 	if err != nil {
 		return "", err
 	}
 	if options.MaxBytes > space.MaxFileBytes() {
-		return "", fmt.Errorf("单文件大小上限超过接收目录的可用空间（%d 字节）", space.Available)
+		return "", ReceiveLimitError{Available: space.Available}
 	}
 	probe, err := os.CreateTemp(options.Directory, ".hakolink-*")
 	if err != nil {
-		return "", fmt.Errorf("无法写入接收目录：%w", err)
+		return "", ReceiveDirectoryError{Kind: ErrReceiveWriteDirectory, Detail: err}
 	}
 	if err := errors.Join(probe.Close(), os.Remove(probe.Name())); err != nil {
 		return "", err

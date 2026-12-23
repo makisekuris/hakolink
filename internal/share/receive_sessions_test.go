@@ -359,7 +359,7 @@ func TestReceiveSessionsIsolateUploads(t *testing.T) {
 		t.Fatalf("session file histories = %+v", rows)
 	}
 	streamed := rows[1].Files[0]
-	if streamed.Name != "streamed" || streamed.Total != -1 || streamed.Bytes != 2 || streamed.Status != ReceiveFailed || streamed.Error == "" {
+	if streamed.Name != "streamed" || streamed.Total != -1 || streamed.Bytes != 2 || streamed.Status != ReceiveFailed || streamed.Err == nil {
 		t.Fatalf("oversized unknown-length upload = %+v", streamed)
 	}
 	large, small := rows[0].Files[0], rows[1].Files[1]

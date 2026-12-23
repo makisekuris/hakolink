@@ -4,6 +4,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"hakolink/internal/desktop/components"
+	"hakolink/internal/desktop/locales"
 	"hakolink/internal/share"
 	"hakolink/internal/transferfmt"
 )
@@ -24,15 +25,15 @@ func (v View) List(c *ui.Context, files []share.Share, blockDrops bool) {
 		}
 	}
 	zone.Children(func() {
-		hint := "启动服务后可添加文件"
+		hint := locales.ShareServiceStoppedAddHint()
 		if running {
-			hint = "将文件或文件夹拖到这里"
+			hint = locales.ShareDropAddHint()
 		}
 		rows := v.listRows(files)
 		p.list.Key = func(i int) any { return rows[i].key() }
 		components.TransferList(c, &p.list, len(rows), components.TransferListOptions{
-			Label: "共享文件列表", ToolbarLabel: "共享文件操作", EmptyHint: hint,
-			AddLabel: "添加共享", AddTooltip: "选择文件，也可拖入文件或文件夹",
+			Label: locales.ShareFileList(), ToolbarLabel: locales.ShareFileActions(), EmptyHint: hint,
+			AddLabel: locales.ShareAddShare(), AddTooltip: locales.ShareAddShareTooltip(),
 			AddDisabled: !running || p.busy(), OnAdd: v.chooseFiles,
 			Joined:  len(v.groups) > 0,
 			Actions: func(add func() ui.Element) { v.groupActions(c, add, len(rows) == 0) },
@@ -58,7 +59,7 @@ func (v View) file(c *ui.Context, file share.Share) {
 			}
 			title := ui.ButtonBase(c.Key("details")).Grow(1).Basis(0).MinWidth(0).
 				Justify(ui.Start).Radius(c.Theme().Radius).Role(ui.RoleButton).
-				Label("查看 " + file.Name + " 的详情").Tooltip(file.Path).Cursor(ui.CursorPointer)
+				Label(locales.ShareViewFileDetails(file.Name)).Tooltip(file.Path).Cursor(ui.CursorPointer)
 			title.Children(func() {
 				name := components.TransferTitle(c, file.Name).TruncateMiddle().Shrink(1)
 				if title.Hovered() {
@@ -66,7 +67,7 @@ func (v View) file(c *ui.Context, file share.Share) {
 				}
 			})
 			if p.selected != nil {
-				title.Label("切换选择 " + file.Name).Disabled(saved == nil).OnClick(func() {
+				title.Label(locales.ShareSwitchSelection(file.Name)).Disabled(saved == nil).OnClick(func() {
 					p.selected.toggle(saved)
 				})
 			} else {
@@ -81,15 +82,15 @@ func (v View) file(c *ui.Context, file share.Share) {
 	}, func() {
 		if p.selected != nil {
 			_, checked := p.selected[file.Path]
-			ui.Checkbox(c.Key("pick"), &checked, "").Label("选择 " + file.Name).Description(file.Path).
+			ui.Checkbox(c.Key("pick"), &checked, "").Label(locales.ShareSelectFile(file.Name)).Description(file.Path).
 				Padding(8).Disabled(saved == nil).OnChange(func() { p.selected.toggle(saved) })
 			return
 		}
-		components.ShareButton(c.Key("share-links"), file.Name+" 的链接", link.available, func() {
+		components.ShareButton(c.Key("share-links"), locales.ShareFileLink(file.Name), link.available, func() {
 			v.ShowLinks(file.LinkPath, file.Name)
 		})
 		switchElement := components.LinkSwitch(c.Key("share-toggle"), &link.open, link.available, link.disabled,
-			"共享 "+file.Name, link.hint)
+			locales.ShareFileSwitchLabel(file.Name), link.hint)
 		switchElement.OnChange(func() {
 			server := v.Server()
 			if server == nil {
@@ -97,7 +98,7 @@ func (v View) file(c *ui.Context, file share.Share) {
 			}
 			if !link.open {
 				if err := server.Revoke(file.ID); err != nil {
-					v.Report("无法关闭共享", err.Error())
+					v.Report(locales.ShareUnableToCloseShare(), locales.Error(err))
 				}
 				return
 			}
@@ -119,21 +120,21 @@ func (p *Panel) fileLinkControl(file share.Share, running bool) fileLinkControl 
 	open := hasShareLink(file)
 	sharing := file.Published()
 	checking := p.sources != nil && p.sources.checking(file.File)
-	label, hint := "未共享", "重新共享后，持有原链接的人可以再次下载"
+	label, hint := locales.ShareNotShared(), locales.ShareNotSharedHint()
 	if sharing {
-		label, hint = "共享中", "关闭共享，已开始的下载可以继续"
+		label, hint = locales.ShareSharing(), locales.ShareSharingHint()
 	} else if open {
 		if file.Source.Kind == share.SourceWaiting {
-			label, hint = "等待恢复", SourceReason(file.Source)
+			label, hint = locales.ShareWaitingRestore(), SourceReason(file.Source)
 		} else {
-			label, hint = "已暂停", "暂时无法下载，点击可关闭共享"
+			label, hint = locales.SharePaused(), locales.SharePausedHint()
 		}
 	} else if checking {
-		label, hint = "检查中", "正在检查源文件"
+		label, hint = locales.ShareChecking(), locales.ShareCheckingHint()
 	} else if reason := SourceReason(file.Source); reason != "" {
 		hint = reason
 	} else if !running {
-		hint = "启动服务后可共享文件"
+		hint = locales.ShareServerStoppedHint()
 	}
 	return fileLinkControl{
 		open: open, available: sharing, disabled: !running || p.batch.result != nil || (!open && (checking || p.busy())),
@@ -145,7 +146,7 @@ func (v View) sourceProblemButton(c *ui.Context, file share.Share, reason string
 	t := c.Theme()
 	const size = components.TransferTitleHeight
 	button := components.ButtonBase(c.Key("source-issue"), components.Outline, false).Size(size, size).MinHeight(size).Shrink(0).Center().Radius(size / 2).
-		Label("查看 " + file.Name + " 的源文件问题").Description(reason).Tooltip(reason)
+		Label(locales.ShareViewSourceProblem(file.Name)).Description(reason).Tooltip(reason)
 	if button.Hovered() {
 		button.Background(t.SurfacePressed)
 	}

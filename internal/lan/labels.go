@@ -45,13 +45,16 @@ func parseHardwarePorts(output string) map[string]string {
 	return labels
 }
 
+// WiredLabel identifies the common label for the operating system's Ethernet adapters.
+const WiredLabel = "有线网络"
+
 func hardwarePortLabel(port string) string {
 	switch {
 	case port == "Wi-Fi", port == "AirPort":
 		return "Wi-Fi"
 	case port == "Ethernet", port == "USB Ethernet", port == "Thunderbolt Ethernet",
 		port == "USB 10/100/1000 LAN", strings.HasPrefix(port, "Ethernet Adapter ("):
-		return "有线网络"
+		return WiredLabel
 	default:
 		return port
 	}

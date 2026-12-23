@@ -90,7 +90,7 @@ func TestReceiveDeadlineCalendar(t *testing.T) {
 		after time.Duration
 		want  string
 	}{
-		{10 * time.Minute, "今天 23:50"}, {30 * time.Minute, "明天 00:10"}, {48 * time.Hour, "2027-01-02 23:40"},
+		{10 * time.Minute, "今天 23:50"}, {30 * time.Minute, "明天 00:10"}, {48 * time.Hour, "2027/1/2 23:40"},
 	} {
 		if got := localMinute(now.Add(tc.after).UTC(), now); got != tc.want {
 			t.Errorf("after %s: got %q, want %q", tc.after, got, tc.want)

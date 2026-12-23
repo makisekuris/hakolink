@@ -44,7 +44,7 @@ func TestStoppedPublicationCannotChangeNextSelection(t *testing.T) {
 		close(finish)
 		synctest.Wait()
 		v.finishPublication()
-		if !v.form.open || v.form.issue != "" || v.form.files[v.form.index] != "new.txt" {
+		if !v.form.open || v.form.issue != nil || v.form.files[v.form.index] != "new.txt" {
 			t.Fatalf("a result from the old service changed the selection: %+v", v.form)
 		}
 	})

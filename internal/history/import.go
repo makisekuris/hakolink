@@ -1,10 +1,6 @@
 package history
 
-import (
-	"errors"
-	"fmt"
-	"path/filepath"
-)
+import "path/filepath"
 
 // Publication is a newly discovered file and its active download link.
 type Publication struct {
@@ -27,11 +23,11 @@ func (s *Store) DataDirectory() string {
 // same history record.
 func (s *Store) ImportGroup(target Group, fresh []Publication, existing []Summary) (Group, error) {
 	if len(fresh) == 0 && len(existing) == 0 {
-		return Group{}, errors.New("导入文件不能为空")
+		return Group{}, ErrImportEmpty
 	}
 	for _, publication := range fresh {
 		if !publication.Link.Enabled {
-			return Group{}, fmt.Errorf("新导入文件 %q 的下载链接必须开启", publication.File.Path)
+			return Group{}, ImportFileError{Kind: ErrImportLinkDisabled, Path: publication.File.Path}
 		}
 		if err := validateFileForLink(publication.File, publication.Link); err != nil {
 			return Group{}, err
@@ -76,13 +72,13 @@ func (s *Store) ImportGroup(target Group, fresh []Publication, existing []Summar
 	for _, publication := range fresh {
 		path := publication.File.Path
 		if _, exists := s.files[path]; exists {
-			return Group{}, fmt.Errorf("文件 %q 已有共享记录", path)
+			return Group{}, ImportFileError{Kind: ErrFileAlreadyShared, Path: path}
 		}
 		if _, duplicate := freshPaths[path]; duplicate {
-			return Group{}, fmt.Errorf("文件 %q 被重复导入", path)
+			return Group{}, ImportFileError{Kind: ErrDuplicateImport, Path: path}
 		}
 		if previous, exists := linkIDs[publication.Link.ID]; exists {
-			return Group{}, fmt.Errorf("下载链接标识 %q 已被文件 %q 使用", publication.Link.ID, previous)
+			return Group{}, LinkConflictError{LinkID: publication.Link.ID, Path: previous}
 		}
 		freshPaths[path] = struct{}{}
 		linkIDs[publication.Link.ID] = path
@@ -115,10 +111,10 @@ func (s *Store) importTargetLocked(target Group) (Group, map[string]Group, error
 
 	group, ok := s.groups[target.ID]
 	if !ok {
-		return Group{}, nil, fmt.Errorf("找不到分组 %q", target.ID)
+		return Group{}, nil, GroupNotFoundError{ID: target.ID}
 	}
 	if group != target {
-		return Group{}, nil, errors.New("分组已发生变化，请重新选择")
+		return Group{}, nil, ErrGroupChanged
 	}
 	return group, s.groups, nil
 }

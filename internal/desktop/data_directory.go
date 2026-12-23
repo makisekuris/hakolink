@@ -2,12 +2,13 @@ package desktop
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 
 	"github.com/adrg/xdg"
+
+	"hakolink/internal/desktop/locales"
 )
 
 func defaultDataDirectory() (string, error) {
@@ -15,7 +16,7 @@ func defaultDataDirectory() (string, error) {
 	case "linux":
 		// xdg uses / as the home directory when HOME is missing.
 		if !filepath.IsAbs(os.Getenv("XDG_DATA_HOME")) && !filepath.IsAbs(os.Getenv("HOME")) {
-			return "", errors.New("无法确定数据目录，请将 XDG_DATA_HOME 或 HOME 设为绝对路径")
+			return "", errors.New(locales.DataHomeMissing())
 		}
 		return ensureDataDirectory(filepath.Join(xdg.DataHome, "hakolink"), os.MkdirAll)
 	case "darwin":
@@ -34,7 +35,7 @@ func defaultDataDirectory() (string, error) {
 
 func portableDataDirectory(executable string) (string, error) {
 	if !filepath.IsAbs(executable) {
-		return "", fmt.Errorf("程序路径 %q 必须是绝对路径", executable)
+		return "", errors.New(locales.DataExecutableAbsolute(executable))
 	}
 	return ensureDataDirectory(filepath.Join(filepath.Dir(executable), "hakolink_data"), os.Mkdir)
 }
@@ -52,19 +53,19 @@ func ensureDataDirectory(dir string, mkdir func(string, os.FileMode) error) (str
 
 func checkDataDirectory(dir string) error {
 	if !filepath.IsAbs(dir) {
-		return fmt.Errorf("数据目录 %q 必须是绝对路径", dir)
+		return errors.New(locales.DataPathAbsolute(dir))
 	}
 	info, err := os.Stat(dir)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			if target, linkErr := os.Readlink(dir); linkErr == nil {
-				return fmt.Errorf("数据目录 %q 指向的目标 %q 不存在", dir, target)
+				return errors.New(locales.DataLinkMissing(dir, target))
 			}
 		}
 		return err
 	}
 	if !info.IsDir() {
-		return fmt.Errorf("%q 不是文件夹", dir)
+		return errors.New(locales.DataNotFolder(dir))
 	}
 	probe, err := os.CreateTemp(dir, ".hakolink-*")
 	if err != nil {

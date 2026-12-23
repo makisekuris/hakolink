@@ -1,6 +1,10 @@
 package components
 
-import "github.com/egoist/mygo/ui"
+import (
+	"github.com/egoist/mygo/ui"
+
+	"hakolink/internal/desktop/locales"
+)
 
 func DialogTitle(c *ui.Context, title string) ui.Element {
 	return ui.Text(c, title).Role(ui.RoleHeading).FontSize(20).FontWeight(650).Shrink(0)
@@ -25,8 +29,8 @@ func ConfirmRemoval(c *ui.Context, open *bool, title, description string, conten
 		DialogTitle(c, title)
 		content()
 		DialogActions(c, func() {
-			Button(c, "取消", Outline, false).AutoFocus().OnClick(func() { *open = false })
-			Button(c, "确认删除", Destructive, false).OnClick(confirm)
+			Button(c, locales.CommonCancel(), Outline, false).AutoFocus().OnClick(func() { *open = false })
+			Button(c, locales.CommonDelete(), Destructive, false).OnClick(confirm)
 		})
 	}).Width(460).Role(ui.RoleAlertDialog).Label(title).Description(description)
 }

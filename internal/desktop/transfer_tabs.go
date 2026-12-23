@@ -6,6 +6,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"hakolink/internal/desktop/components"
+	"hakolink/internal/desktop/locales"
 	"hakolink/internal/desktop/receive"
 	"hakolink/internal/desktop/sharing"
 	"hakolink/internal/share"
@@ -19,7 +20,7 @@ func (a *application) transferTabs(c *ui.Context, files []share.Share, shares sh
 		ui.Row(c).Justify(ui.Center).Children(func() {
 			tabs = transferTabList(c, &a.tab, states)
 		})
-		panel := ui.Column(c.Key(states[a.tab].name)).Grow(1).Role(ui.RoleTabPanel).Label(states[a.tab].name)
+		panel := ui.Column(c.Key(a.tab)).Grow(1).Role(ui.RoleTabPanel).Label(states[a.tab].name)
 		tabs[a.tab].Controls(panel)
 		panel.Children(func() {
 			if a.tab == 0 {
@@ -35,7 +36,7 @@ func transferTabList(c *ui.Context, selected *int, states [2]transferTabState) [
 	t := c.Theme()
 	parts := ui.TabsBase(c.Key("transfers"), selected, len(states))
 	var tabs [2]ui.Element
-	parts.List.Label("文件传输").Grow(1).Shrink(1).MaxWidth(420).Gap(3).Padding(3).
+	parts.List.Label(locales.TabsLabel()).Grow(1).Shrink(1).MaxWidth(420).Gap(3).Padding(3).
 		Radius(10).Background(t.SurfaceHover).Children(func() {
 		for i, state := range states {
 			description := cmp.Or(state.description, state.status)

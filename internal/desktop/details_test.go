@@ -9,8 +9,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"hakolink/internal/desktop/locales"
 	"hakolink/internal/history"
-	"hakolink/internal/transferfmt"
 )
 
 func TestArchivedFileDrawer(t *testing.T) {
@@ -93,7 +93,7 @@ func TestArchivedFileDrawer(t *testing.T) {
 		t.Fatalf("copy drawer title: clipboard %q, texts %v", got, view.Texts())
 	}
 	click("详细信息")
-	if !view.HasText(meta.Path) || !view.HasText("系统未提供创建时间") || !view.HasText(transferfmt.LocalDateTime(meta.ModifiedAt)) || !view.HasText(transferfmt.LocalDateTime(meta.SharedAt)) {
+	if !view.HasText(meta.Path) || !view.HasText("系统未提供创建时间") || !view.HasText(locales.LocalDateTime(meta.ModifiedAt)) || !view.HasText(locales.LocalDateTime(meta.SharedAt)) {
 		t.Fatalf("missing file metadata: %v", view.Texts())
 	}
 	for _, field := range []struct{ action, value string }{{"复制文件名", meta.Name}, {"复制路径", meta.Path}} {

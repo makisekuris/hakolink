@@ -1,13 +1,13 @@
 package settings
 
 import (
-	"fmt"
 	"maps"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
 
 	"hakolink/internal/desktop/components"
+	"hakolink/internal/desktop/locales"
 	"hakolink/internal/lan"
 	"hakolink/internal/networkview"
 )
@@ -25,7 +25,7 @@ var lanIcon = ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" fill="none" strok
 
 func addressDetails(c *ui.Context, address lan.Address) {
 	t := c.Theme()
-	name := address.DisplayName()
+	name := locales.NetworkName(address)
 	icon := lanIcon
 	device := strings.ToLower(address.Interface)
 	if address.Label == "Wi-Fi" || strings.HasPrefix(device, "wi-fi") || strings.HasPrefix(device, "wl") {
@@ -52,12 +52,12 @@ func serviceAddresses(c *ui.Context, addresses []lan.Address) {
 func (v View) runningService(c *ui.Context, addresses []lan.Address) {
 	primary, other := networkview.GroupAddresses(addresses, v.form.visibility)
 	ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-		heading(c, "共享服务")
+		heading(c, locales.SettingsService())
 		if len(addresses) <= 1 {
 			return
 		}
-		hint := fmt.Sprintf("选择默认显示的网卡，当前隐藏 %d 个地址", len(other))
-		button := components.Button(c.Key("manage-addresses"), "管理地址…", components.Outline, false)
+		hint := locales.SettingsHiddenAddresses(len(other))
+		button := components.Button(c.Key("manage-addresses"), locales.SettingsManageAddressesButton(), components.Outline, false)
 		button.HasPopup(ui.PopupDialog).Description(hint).Tooltip(hint).OnClick(func() {
 			v.form.picker = addressPicker{
 				open:       true,
@@ -66,13 +66,13 @@ func (v View) runningService(c *ui.Context, addresses []lan.Address) {
 			}
 		})
 	})
-	ui.Text(c, "停止服务会暂停共享下载并结束接收链接。重新启动服务后会沿用原共享链接。").
+	ui.Text(c, locales.SettingsStopDescription()).
 		FontSize(13).TextColor(c.Theme().TextMuted)
 	ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
 		serviceAddresses(c, primary)
-		if components.Button(c, "停止服务", components.Destructive, false).Clicked() {
+		if components.Button(c, locales.SettingsStopService(), components.Destructive, false).Clicked() {
 			if err := v.Stop(); err != nil {
-				v.Report("关闭服务时发生错误", err.Error())
+				v.Report(locales.SettingsStopFailed(), locales.Error(err))
 			}
 		}
 	})
@@ -84,13 +84,13 @@ func (v View) service(c *ui.Context) {
 		if v.Server != nil {
 			v.runningService(c, v.Server.Addresses())
 		} else {
-			heading(c, "共享服务")
-			ui.Text(c, "启动服务时会查找可用网卡。").FontSize(13).TextColor(t.TextMuted)
+			heading(c, locales.SettingsService())
+			ui.Text(c, locales.SettingsStartDescription()).FontSize(13).TextColor(t.TextMuted)
 			ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
-				ui.Text(c, "未运行").Grow(1).TextColor(t.TextMuted)
-				label := "启动服务"
+				ui.Text(c, locales.SettingsNotRunning()).Grow(1).TextColor(t.TextMuted)
+				label := locales.SettingsStartService()
 				if v.changed() {
-					label = "保存并启动"
+					label = locales.SettingsSaveAndStart()
 				}
 				if components.Button(c, label, components.Outline, v.Choosing).Clicked() && v.save() {
 					v.Start(c.Services().Invalidate)
@@ -98,10 +98,10 @@ func (v View) service(c *ui.Context) {
 			})
 		}
 		if v.StartErr != nil {
-			ui.Text(c, "启动失败："+v.StartErr.Error()).Role(ui.RoleAlert).TextColor(t.Danger).Selectable()
+			ui.Text(c, locales.SettingsStartFailed(locales.Error(v.StartErr))).Role(ui.RoleAlert).TextColor(t.Danger).Selectable()
 		}
 		if v.NetworkIssue != nil {
-			ui.Text(c, "部分网络不可用："+v.NetworkIssue.Error()).Role(ui.RoleStatus).TextColor(t.TextMuted).Selectable()
+			ui.Text(c, locales.SettingsNetworkUnavailable(locales.Error(v.NetworkIssue))).Role(ui.RoleStatus).TextColor(t.TextMuted).Selectable()
 		}
 	})
 }

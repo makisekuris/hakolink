@@ -32,6 +32,9 @@ case "$target_os" in
     require_file "$build_dir/HakoLink.app/Contents/Info.plist"
     require_file "$build_dir/HakoLink.app/Contents/MacOS/hakolink"
     require_file "$build_dir/HakoLink.app/Contents/Resources/HakoLink.icns"
+    for language in en ja zh-Hans; do
+      require_file "$build_dir/HakoLink.app/Contents/Resources/$language.lproj/InfoPlist.strings"
+    done
     ditto -c -k --keepParent --norsrc "$build_dir/HakoLink.app" "$archive.zip"
     ;;
   linux)

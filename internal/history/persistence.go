@@ -130,10 +130,10 @@ func Open(path string) (*Store, error) {
 	}
 	var document historyDocument
 	if err := json.Unmarshal(data, &document, json.RejectUnknownMembers(true)); err != nil {
-		return nil, fmt.Errorf("读取下载历史 %q 失败（%w）", path, err)
+		return nil, HistoryReadError{Path: path, Err: err}
 	}
 	if document.Files == nil || document.Groups == nil {
-		return nil, fmt.Errorf("下载历史 %q 缺少文件或分组列表", path)
+		return nil, HistoryReadError{Path: path, Err: ErrMissingLists}
 	}
 	s.files, s.groups = document.Files, document.Groups
 	if err := validateGroups(s.groups); err != nil {

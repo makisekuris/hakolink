@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -134,7 +135,7 @@ func TestPausedLinkAndDrainingSourceStates(t *testing.T) {
 	older := meta
 	older.Size++
 	older.SharedAt = meta.SharedAt.Add(-time.Minute)
-	current := share.Share{File: meta, ID: "paused", Source: share.SourceStatus{Kind: share.SourceUnavailable, Detail: "permission denied"}}
+	current := share.Share{File: meta, ID: "paused", Source: share.SourceStatus{Kind: share.SourceUnavailable, Err: errors.New("permission denied")}}
 	draining := share.Share{File: older, ID: "old", Revoked: true, Source: share.SourceStatus{Kind: share.SourceReplaced}, Active: []share.Transfer{{IP: "192.168.0.5"}}}
 	saved := []history.Summary{{File: meta, Completed: 3}}
 	for _, input := range [][]share.Share{{draining, current}, {current, draining}} {
@@ -148,7 +149,7 @@ func TestPausedLinkAndDrainingSourceStates(t *testing.T) {
 		button, ok := v.AccessByRole(ui.RoleSwitch, "共享 "+meta.Name)
 		mark, warned := v.AccessByRole(ui.RoleButton, "查看 "+meta.Name+" 的源文件问题")
 		_, hasCopy := v.AccessByRole(ui.RoleButton, "分享 / 复制 "+meta.Name+" 的链接")
-		if !ok || button.Disabled || !button.Checked || !warned || !strings.Contains(mark.Description, current.Source.Detail) ||
+		if !ok || button.Disabled || !button.Checked || !warned || !strings.Contains(mark.Description, current.Source.Err.Error()) ||
 			hasCopy || !v.HasText("已暂停") || !v.HasText("请求中") || v.HasText(draining.Active[0].IP) {
 			t.Fatalf("paused link controls: %+v, %+v, %v", button, mark, v.Texts())
 		}

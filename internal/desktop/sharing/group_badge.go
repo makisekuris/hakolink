@@ -6,21 +6,22 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"hakolink/internal/desktop/components"
+	"hakolink/internal/desktop/locales"
 	"hakolink/internal/history"
 	"hakolink/internal/share"
 )
 
 func (v View) groupSharingBadge(c *ui.Context, group history.Group, members []*share.Share, enabled int, disabled bool, hint string) {
-	status, variant := "未共享", components.Secondary
+	status, variant := locales.ShareNotShared(), components.Secondary
 	switch checkState(enabled, len(members)) {
 	case ui.CheckOn:
-		status, variant = "全部共享", components.Success
+		status, variant = locales.GroupAllShared(), components.Success
 	case ui.CheckMixed:
-		status, variant = "部分共享", components.Warning
+		status, variant = locales.GroupPartiallyShared(), components.Warning
 	}
 	badge := components.ButtonBase(c, variant, disabled).Shrink(0).MinWidth(84).Padding(5, 7).Gap(4).
 		Radius(components.TransferButtonRadius).
-		Label("共享分组 " + group.Name).Description(status + "，" + hint).Tooltip(hint)
+		Label(locales.GroupShareGroupLabel(group.Name)).Description(locales.GroupShareGroupDescription(status, hint)).Tooltip(hint)
 	if variant == components.Secondary {
 		t := c.Theme()
 		badge.Border(1, t.Border).TextColor(t.TextMuted)
@@ -32,8 +33,8 @@ func (v View) groupSharingBadge(c *ui.Context, group history.Group, members []*s
 		ui.Text(c, status).SingleLine().FontWeight(600)
 		ui.Icon(c, groupChevron).Size(12, 12).Rotate(90).AccessHidden(true)
 	}).PopoverMenuButton(func(m *ui.Menu) {
-		on := groupSharingAction(m, "全部共享", len(members)-enabled, disabled)
-		off := groupSharingAction(m, "全部关闭", -enabled, disabled)
+		on := groupSharingAction(m, locales.GroupShareAll(), len(members)-enabled, disabled)
+		off := groupSharingAction(m, locales.GroupCloseAll(), -enabled, disabled)
 		enable := on.Chosen()
 		if !enable && !off.Chosen() {
 			return

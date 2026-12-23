@@ -113,7 +113,7 @@ func (s *Server) prepareFolderItem(item FolderItem, limits history.ShareLimits) 
 	}
 	defer func() { err = errors.Join(err, file.Close()) }()
 	if !item.matches(info) {
-		return publication, errors.New("文件已变更，请重新扫描")
+		return publication, ErrFolderFileChanged
 	}
 	if item.Saved == nil {
 		return s.preparePublication(file, info, nil, limits)
@@ -138,7 +138,7 @@ func (s *Server) prepareFolderItem(item FolderItem, limits history.ShareLimits) 
 			return publication, err
 		}
 		if !matchesSource(row.File, meta, row.Link, digest) {
-			return publication, errors.New("文件版本已变更，请单独添加共享并确认")
+			return publication, ErrFileVersionChanged
 		}
 	}
 	return publication, nil

@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"hakolink/internal/desktop/components"
+	"hakolink/internal/desktop/locales"
 	"hakolink/internal/lan"
 	"hakolink/internal/share"
 )
@@ -73,7 +74,7 @@ func TestSettingsScrollKeepsFooterVisible(t *testing.T) {
 		Version:           func(c *ui.Context) { ui.Text(c, "v0.1.0") },
 	}
 	v.Show()
-	v.form.issue = "无法保存设置：" + strings.Repeat("目标目录不可写。", 20)
+	v.form.issue = func() string { return "无法保存设置：" + strings.Repeat("目标目录不可写。", 20) }
 	view := ui.NewTester(func(c *ui.Context) {
 		c.SetTheme(components.Theme(c.Theme()))
 		v.Dialog(c)
@@ -130,10 +131,10 @@ func TestServiceAddressesAlignIPColumn(t *testing.T) {
 		ui.Row(c).Fill().Padding(12).Children(func() { serviceAddresses(c, addresses) })
 	}, 325, 120)
 	for _, address := range addresses {
-		name, hasName := view.Find(address.DisplayName())
+		name, hasName := view.Find(locales.NetworkName(address))
 		ip, hasIP := view.Find(address.Prefix.Addr().String())
 		if !hasName || !hasIP || name.X <= 12 || name.X+name.W >= ip.X || ip.X+ip.W != 325-12 {
-			t.Errorf("network row %q: name %v, IP %v", address.DisplayName(), name, ip)
+			t.Errorf("network row %q: name %v, IP %v", locales.NetworkName(address), name, ip)
 		}
 	}
 }

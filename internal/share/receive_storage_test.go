@@ -131,7 +131,7 @@ func TestNumberedReceiveNameFitsFilesystem(t *testing.T) {
 			t.Errorf("numbered name for %q = %q, %v", tc.name, got, err)
 		}
 	}
-	if _, err := numberedReceiveName("x"+ext, 10); !errors.Is(err, errReceiveInput) {
+	if _, err := numberedReceiveName("x"+ext, 10); !errors.Is(err, ErrReceiveInput) {
 		t.Errorf("overlong numbered basename: %v", err)
 	}
 }
@@ -215,12 +215,12 @@ func TestSaveReceivedRejectsIncompleteUploadsAndCleansStaging(t *testing.T) {
 		progress    func(int64) error
 		want        error
 	}{
-		{"unsafe name", "../escape", strings.NewReader(""), 0, nil, errReceiveInput},
-		{"invalid length", "file", strings.NewReader(""), -2, nil, errReceiveInput},
-		{"known oversized", "file", strings.NewReader(""), ReceiveDefaultMaxBytes + 1, nil, errReceiveTooLarge},
-		{"shorter", "file", strings.NewReader("partial"), 10, nil, errReceiveInput},
-		{"longer", "file", strings.NewReader("trailing"), 1, nil, errReceiveInput},
-		{"read failure", "file", io.MultiReader(strings.NewReader("partial"), iotest.ErrReader(broken)), -1, nil, errReceiveInput},
+		{"unsafe name", "../escape", strings.NewReader(""), 0, nil, ErrReceiveInput},
+		{"invalid length", "file", strings.NewReader(""), -2, nil, ErrReceiveInput},
+		{"known oversized", "file", strings.NewReader(""), ReceiveDefaultMaxBytes + 1, nil, ErrReceiveTooLarge},
+		{"shorter", "file", strings.NewReader("partial"), 10, nil, ErrReceiveInput},
+		{"longer", "file", strings.NewReader("trailing"), 1, nil, ErrReceiveInput},
+		{"read failure", "file", io.MultiReader(strings.NewReader("partial"), iotest.ErrReader(broken)), -1, nil, ErrReceiveInput},
 		{"progress failure", "file", strings.NewReader("partial"), -1, func(int64) error { return stop }, stop},
 	} {
 		t.Run(tc.label, func(t *testing.T) {
@@ -255,7 +255,7 @@ func TestCopyReceivedSizeLimitAndDiskFailure(t *testing.T) {
 		maxBytes int64
 		want     error
 	}{
-		{"12345", limit, nil}, {"123456", limit, errReceiveTooLarge},
+		{"12345", limit, nil}, {"123456", limit, ErrReceiveTooLarge},
 		{"123456", math.MaxInt64, nil},
 	} {
 		var dst bytes.Buffer
@@ -273,7 +273,7 @@ func TestCopyReceivedSizeLimitAndDiskFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = copyReceived(t.Context(), file, strings.NewReader("data"), 4, limit, nil)
-	if !errors.Is(err, os.ErrClosed) || errors.Is(err, errReceiveInput) {
+	if !errors.Is(err, os.ErrClosed) || errors.Is(err, ErrReceiveInput) {
 		t.Errorf("disk failure attributed to source: %v", err)
 	}
 }

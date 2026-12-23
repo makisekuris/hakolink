@@ -2,7 +2,6 @@ package receive
 
 import (
 	"errors"
-	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -12,6 +11,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"hakolink/internal/desktop/locales"
 	"hakolink/internal/share"
 )
 
@@ -21,11 +21,12 @@ const (
 )
 
 type form struct {
-	open, noExpiry              bool
-	key, minutes, maxMiB, issue string
-	space                       share.ReceiveSpace
-	spaceErr                    error
-	estimatedSpace              bool
+	open, noExpiry       bool
+	key, minutes, maxMiB string
+	issue                func() string
+	space                share.ReceiveSpace
+	spaceErr             error
+	estimatedSpace       bool
 }
 
 func (p *Panel) newForm(directory, downloads string) {
@@ -60,7 +61,7 @@ func (f *form) lifetime() (time.Duration, error) {
 	}
 	minutes, err := strconv.ParseInt(strings.TrimSpace(f.minutes), 10, 64)
 	if err != nil || minutes <= 0 || minutes > math.MaxInt64/int64(time.Minute) {
-		return 0, errors.New("请输入有效的正整数分钟数。")
+		return 0, errors.New(locales.ReceiveInvalidMinutes())
 	}
 	return time.Duration(minutes) * time.Minute, nil
 }
@@ -68,14 +69,14 @@ func (f *form) lifetime() (time.Duration, error) {
 func (f *form) fileLimit() (int64, error) {
 	maxMiB := f.space.MaxFileBytes() / mebibyte
 	if maxMiB == 0 {
-		return 0, errors.New("可用空间不足 1 MiB，无法开启接收链接。")
+		return 0, errors.New(locales.ReceiveInsufficientSpace())
 	}
 	size, err := f.parseLimitMiB()
 	if size > maxMiB {
-		return 0, fmt.Errorf("单文件上限超过可用空间，最多可填 %d MiB。", maxMiB)
+		return 0, errors.New(locales.ReceiveLimitTooLarge(strconv.FormatInt(maxMiB, 10)))
 	}
 	if err != nil || size <= 0 {
-		return 0, errors.New("单文件上限必须是正整数（MiB）。")
+		return 0, errors.New(locales.ReceiveInvalidLimit())
 	}
 	return size * mebibyte, nil
 }
@@ -88,12 +89,12 @@ func (v View) confirmSession(server *share.Server, lifetime time.Duration, maxBy
 	p := v.Panel
 	f := &p.form
 	if server == nil || server != v.Server() {
-		v.Toast("服务状态已变更，请查看当前状态")
+		v.Toast(locales.ReceiveServiceChanged())
 		return
 	}
 	if v.Directory == v.Downloads {
 		if err := os.MkdirAll(v.Directory, 0o700); err != nil {
-			f.issue = "无法打开下载文件夹：" + err.Error()
+			f.issue = func() string { return locales.ReceiveOpenDownloadsFailed(locales.Error(err)) }
 			return
 		}
 	}
@@ -102,11 +103,11 @@ func (v View) confirmSession(server *share.Server, lifetime time.Duration, maxBy
 	})
 	if err != nil {
 		p.previewSpace(v.Directory, v.Downloads)
-		f.issue = "无法开启接收链接：" + err.Error()
+		f.issue = func() string { return locales.ReceiveStartFailed(locales.Error(err)) }
 		return
 	}
 	number := p.sessionNumber(path)
 	f.open = false
 	p.list.ScrollTo(0, ui.Start)
-	v.ShowLinks(path, sessionName(number)+" 的链接")
+	v.ShowLinks(path, locales.ReceiveLink(sessionName(number)))
 }

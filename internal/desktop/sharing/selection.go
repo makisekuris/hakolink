@@ -1,13 +1,13 @@
 package sharing
 
 import (
-	"fmt"
 	"maps"
 	"slices"
 
 	"github.com/egoist/mygo/ui"
 
 	"hakolink/internal/desktop/components"
+	"hakolink/internal/desktop/locales"
 	"hakolink/internal/history"
 	"hakolink/internal/share"
 )
@@ -48,7 +48,7 @@ func (v View) groupActions(c *ui.Context, add func() ui.Element, empty bool) {
 		}
 		actions.Children(func() {
 			v.addShareButton(c, add)
-			components.Button(c.Key("new-group"), "新建分组", components.Outline, v.History == nil || v.busy()).
+			components.Button(c.Key("new-group"), locales.GroupNew(), components.Outline, v.History == nil || v.busy()).
 				OnClick(func() { v.newGroup(nil) })
 		})
 		if len(v.saved) == 0 {
@@ -73,14 +73,14 @@ func (v View) addShareButton(c *ui.Context, add func() ui.Element) {
 		r := c.Theme().Radius
 		add().Grow(1).Radius(r, 0, 0, r)
 		components.ButtonBase(c.Key("add-menu"), components.TransferAdd, v.Server() == nil || v.busy()).
-			Width(30).Radius(0, r, r, 0).Label("添加共享方式").Tooltip("选择文件或从文件夹导入").
+			Width(30).Radius(0, r, r, 0).Label(locales.SelectionAddMethod()).Tooltip(locales.SelectionAddMethodHint()).
 			Children(func() {
 				ui.Icon(c, groupChevron).Size(14, 14).Rotate(90).AccessHidden(true)
 			}).PopoverMenuButton(func(m *ui.Menu) {
-			if m.Item("选择文件").Chosen() {
+			if m.Item(locales.SelectionChooseFile()).Chosen() {
 				v.chooseFiles()
 			}
-			if m.Item("从文件夹导入").Chosen() {
+			if m.Item(locales.FolderImport()).Chosen() {
 				v.chooseFolder(history.Group{})
 			}
 		}, ui.PopoverMenuButtonOptions{At: ui.AnchorBottomStart, Self: ui.AnchorTopStart})
@@ -90,8 +90,8 @@ func (v View) addShareButton(c *ui.Context, add func() ui.Element) {
 func (v View) selectionActions(c *ui.Context) {
 	n := len(v.selected)
 	state := checkState(n, len(v.saved))
-	ui.CheckboxState(c.Key("all"), &state, fmt.Sprintf("已选 %d 项", n)).Label("全选文件").
-		Tooltip("全选或取消全选，含折叠分组").OnChange(func() {
+	ui.CheckboxState(c.Key("all"), &state, locales.SelectionSelectedCount(n)).Label(locales.SelectionSelectAllFiles()).
+		Tooltip(locales.SelectionSelectAllHint()).OnChange(func() {
 		v.selected = make(selection)
 		if state == ui.CheckOn {
 			for path, row := range v.saved {
@@ -99,13 +99,13 @@ func (v View) selectionActions(c *ui.Context) {
 			}
 		}
 	})
-	components.Button(c.Key("create-from-selection"), "新建分组", components.Outline, n == 0).
+	components.Button(c.Key("create-from-selection"), locales.GroupNew(), components.Outline, n == 0).
 		OnClick(func() { v.newGroup(maps.Clone(v.selected)) })
-	components.Button(c.Key("move-selection"), "加入分组", components.Outline, !v.canMove(v.selected)).
+	components.Button(c.Key("move-selection"), locales.GroupAddToGroup(), components.Outline, !v.canMove(v.selected)).
 		OnClick(func() { v.moveToGroup(v.selected) })
-	components.Button(c.Key("ungroup-selection"), "移出分组", components.Outline, v.selected.allIn("")).
+	components.Button(c.Key("ungroup-selection"), locales.GroupRemoveFromGroup(), components.Outline, v.selected.allIn("")).
 		OnClick(func() { v.ungroup(v.selected) })
-	remove := components.Button(c.Key("remove-selection"), "删除选中", components.Outline, n == 0)
+	remove := components.Button(c.Key("remove-selection"), locales.SelectionDeleteSelected(), components.Outline, n == 0)
 	if n > 0 {
 		styleRemovalAction(c, remove, remove.Hovered() || remove.Pressed() || remove.FocusVisible())
 	}
@@ -131,7 +131,7 @@ func (v View) pickGroup(c *ui.Context, g history.Group, members []*share.Share) 
 		}
 	}
 	state := checkState(n, len(members))
-	ui.CheckboxState(c.Key("pick-group"), &state, "全选本组").Label("全选分组 " + g.Name).
+	ui.CheckboxState(c.Key("pick-group"), &state, locales.SelectionSelectAllGroupState()).Label(locales.SelectionSelectGroup(g.Name)).
 		Disabled(len(members) == 0).OnChange(func() {
 		for _, f := range members {
 			if state == ui.CheckOn {
@@ -154,7 +154,7 @@ func (v View) canMove(s selection) bool {
 
 func (v View) ungroup(s selection) {
 	if err := v.History.MoveFiles(s.files(), ""); err != nil {
-		v.Report("无法移出分组", err.Error())
+		v.Report(locales.SelectionMoveOutFailed(), locales.Error(err))
 		return
 	}
 	v.selected = nil
@@ -162,7 +162,7 @@ func (v View) ungroup(s selection) {
 
 func (v View) moreMenu(c *ui.Context, name string, styleItem func(ui.Element), build func(*ui.Menu)) {
 	components.ButtonBase(c.Key("more"), components.Outline, v.busy()).Size(32, 32).
-		Radius(components.TransferButtonRadius).Label(name+" 的更多操作").Tooltip("更多操作").
+		Radius(components.TransferButtonRadius).Label(locales.SelectionMoreActions(name)).Tooltip(locales.SelectionMoreActionsHint()).
 		Children(func() { ui.Text(c, "⋯").FontSize(18).AccessHidden(true) }).
 		PopoverMenuButton(build, ui.PopoverMenuButtonOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd, Item: styleItem})
 }
@@ -172,18 +172,18 @@ func (v View) fileMenu(c *ui.Context, row *history.Summary) {
 		picked := selection{row.File.Path: *row}
 		grouped := row.Membership.GroupID != ""
 		if v.canMove(picked) {
-			label := "加入分组"
+			label := locales.GroupAddToGroup()
 			if grouped {
-				label = "移至其他分组"
+				label = locales.GroupMoveToOther()
 			}
 			if m.Item(label).Chosen() {
 				v.moveToGroup(picked)
 			}
 		}
-		if m.Item("新建分组").Chosen() {
+		if m.Item(locales.GroupNew()).Chosen() {
 			v.newGroup(picked)
 		}
-		if grouped && m.Item("移出分组").Chosen() {
+		if grouped && m.Item(locales.GroupRemoveFromGroup()).Chosen() {
 			v.ungroup(picked)
 		}
 	})
@@ -195,25 +195,25 @@ func (v View) groupMenu(c *ui.Context, group history.Group, members []*share.Sha
 	v.moreMenu(c, group.Name, func(item ui.Element) { row = item }, func(m *ui.Menu) {
 		server := v.Server()
 		if open {
-			if m.Item("预览分组链接").Chosen() {
+			if m.Item(locales.GroupPreviewLink()).Chosen() {
 				v.previewGroupLink(c, server.Links(share.GroupLinkPath(group)))
 			}
 			m.Separator()
 		}
-		if m.Item("加入文件").Chosen() {
+		if m.Item(locales.GroupAddFiles()).Chosen() {
 			v.addMembers(group)
 		}
-		if m.Item("从文件夹导入").Disabled(server == nil).Chosen() {
+		if m.Item(locales.FolderImport()).Disabled(server == nil).Chosen() {
 			v.chooseFolder(group)
 		}
-		if m.Item("重命名分组").Chosen() {
+		if m.Item(locales.GroupRename()).Chosen() {
 			v.groupEdit = groupEdit{open: true, op: renameGroup, group: group, name: group.Name}
 		}
 		m.Separator()
-		if m.Item("解散分组").Chosen() {
+		if m.Item(locales.GroupDissolve()).Chosen() {
 			v.groupEdit = groupEdit{open: true, op: dissolveGroup, group: group}
 		}
-		const label = "删除全部"
+		label := locales.GroupDeleteAll()
 		remove := m.Item(label).Danger().Disabled(len(members) == 0)
 		remove.Content(func(x ui.MenuItemContent) {
 			if !x.Disabled {

@@ -98,7 +98,7 @@ func TestDeleteSelectedRechecksMembershipAndKeepsOtherLinks(t *testing.T) {
 		t.Fatal(err)
 	}
 	click("确认删除")
-	if !v.removal.open || v.removal.issue == "" || len(v.Server().Snapshot()) != 2 {
+	if !v.removal.open || v.removal.issue == nil || len(v.Server().Snapshot()) != 2 {
 		t.Fatalf("stale selection was accepted: %+v", v.removal)
 	}
 	click("取消")

@@ -5,6 +5,7 @@ import (
 
 	"hakolink/assets"
 	"hakolink/internal/desktop/components"
+	"hakolink/internal/desktop/locales"
 	"hakolink/internal/share"
 )
 
@@ -28,13 +29,13 @@ func (d *linkDialog) qrButton(c *ui.Context, link share.Link) {
 	addr := link.Network.Prefix.Addr()
 	pinned := d.pinnedQR == link.URL
 	variant := components.Outline
-	hint := "点击固定二维码"
+	hint := locales.QrPin()
 	if pinned {
 		variant = components.Primary
-		hint = "点击关闭二维码"
+		hint = locales.QrDismiss()
 	}
 	button := components.ButtonBase(c, variant, false).Size(32, 32).Radius(components.TransferButtonRadius).
-		Label("二维码 " + addr.String()).Description(hint).Children(func() {
+		Label(locales.QrAddress(addr.String())).Description(hint).Children(func() {
 		ui.Icon(c, qrIcon).Size(18, 18).AccessHidden(true)
 	})
 	// The row is keyed by the complete URL. Its preview and bitmap disappear
@@ -84,24 +85,24 @@ func (preview *qrPreview) draw(c *ui.Context, button ui.Element, link share.Link
 			Shadow(0, 5, 18, 0, ui.RGBA(0, 0, 0, 0.2)).Padding(10, 10, 12).Gap(4).
 			TextColor(t.Text).Children(func() {
 			if preview.err != nil {
-				ui.Text(c, "无法生成二维码："+preview.err.Error()).MaxWidth(192).Padding(12)
+				ui.Text(c, locales.QrFailure(preview.err.Error())).MaxWidth(192).Padding(12)
 				return
 			}
 			width, _ := ui.ImageSize(preview.bitmap)
 			ui.Box(c).Radius(6).Clip().Children(func() {
 				ui.Image(c, preview.bitmap).Role(ui.RoleImage).
-					Label("链接二维码").Description(link.URL)
+					Label(locales.QrCode()).Description(link.URL)
 				ui.Image(c, qrLogo).Attach(ui.AnchorCenter, ui.AnchorCenter).
 					Size(qrLogoOverlaySize, qrLogoOverlaySize).Radius(5).
 					Background(ui.Hex("#ffffff")).AccessHidden(true)
 			})
 			ui.Text(c, title).SingleLine().TruncateMiddle().MaxWidth(width).
 				FontSize(14).FontWeight(600).Margin(4, 0, 0).Tooltip(title)
-			caption := "扫码设备应处于同一WIFI网络下"
+			caption := locales.QrSameNetwork()
 			if link.Network.Prefix.Addr().IsLoopback() {
-				caption = "仅本机可用"
+				caption = locales.QrLocal()
 			}
-			ui.Text(c, caption).FontSize(12).TextColor(t.TextMuted)
+			ui.Text(c, caption).MaxWidth(width).FontSize(12).TextColor(t.TextMuted)
 		})
 	})
 }

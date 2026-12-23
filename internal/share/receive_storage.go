@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
-	"fmt"
 	"io"
 	"log"
 	"os"
@@ -18,11 +17,6 @@ import (
 
 const receiveMaxNameBytes = 255
 
-var (
-	errReceiveTooLarge = errors.New("upload exceeds the file size limit")
-	errReceiveInput    = errors.New("invalid upload")
-)
-
 func validReceiveName(name string) bool {
 	return len(name) <= receiveMaxNameBytes && utf8.ValidString(name) && filepath.IsLocal(name) &&
 		!strings.HasPrefix(name, ".") && !strings.HasSuffix(name, ".") && strings.TrimSpace(name) == name &&
@@ -33,10 +27,10 @@ func validReceiveName(name string) bool {
 // -1 means the sender did not declare a size. Progress counts staged file bytes.
 func saveReceived(ctx context.Context, directory, name string, source io.Reader, expected, maxBytes int64, progress func(int64) error) (string, error) {
 	if !validReceiveName(name) || expected < -1 {
-		return "", errReceiveInput
+		return "", ErrReceiveInput
 	}
 	if expected > maxBytes {
-		return "", errReceiveTooLarge
+		return "", ErrReceiveTooLarge
 	}
 	if err := ctx.Err(); err != nil {
 		return "", err
@@ -126,11 +120,11 @@ func copyReceived(ctx context.Context, dst io.Writer, src io.Reader, expected, m
 		n, readErr := src.Read(buf)
 		if n > 0 {
 			if int64(n) > maxBytes-written {
-				return errReceiveTooLarge
+				return ErrReceiveTooLarge
 			}
 			size := written + int64(n)
 			if expected >= 0 && size > expected {
-				return fmt.Errorf("%w: body exceeds declared length", errReceiveInput)
+				return ReceiveInputError{Detail: errors.New("body exceeds declared length")}
 			}
 			count, writeErr := dst.Write(buf[:n])
 			if count > 0 && progress != nil {
@@ -150,11 +144,11 @@ func copyReceived(ctx context.Context, dst io.Writer, src io.Reader, expected, m
 			break
 		}
 		if readErr != nil {
-			return fmt.Errorf("%w: %w", errReceiveInput, readErr)
+			return ReceiveInputError{Detail: readErr}
 		}
 	}
 	if expected >= 0 && written != expected {
-		return fmt.Errorf("%w: %w", errReceiveInput, io.ErrUnexpectedEOF)
+		return ReceiveInputError{Detail: io.ErrUnexpectedEOF}
 	}
 	return ctx.Err()
 }
@@ -172,7 +166,7 @@ func numberedReceiveName(name string, number int) (string, error) {
 		if room <= 0 {
 			// A long extension can leave space for only the copy number.
 			if len(digits)+len(ext) > receiveMaxNameBytes {
-				return "", fmt.Errorf("%w: extension leaves no room for a copy number", errReceiveInput)
+				return "", ReceiveInputError{Detail: errors.New("extension leaves no room for a copy number")}
 			}
 			return digits + ext, nil
 		}

@@ -129,18 +129,18 @@ func (s *Store) RefreshSource(previousPath string, file File) error {
 	defer s.mu.Unlock()
 	entry := s.files[previousPath]
 	if entry == nil || !entry.File.SharedAt.Equal(file.SharedAt) {
-		return fmt.Errorf("找不到文件 %q 的当前分享版本", previousPath)
+		return PathError{Kind: ErrShareVersionMissing, Path: previousPath}
 	}
 	if err := validateFileForLink(file, entry.Link); err != nil {
 		return err
 	}
 	if previousPath != file.Path {
 		if s.files[file.Path] != nil {
-			return fmt.Errorf("新路径 %q 已有共享记录", file.Path)
+			return PathError{Kind: ErrPathOccupied, Path: file.Path}
 		}
 		for _, r := range s.active {
 			if r.download.File.Path == previousPath {
-				return fmt.Errorf("原路径 %q 仍有下载正在结束", previousPath)
+				return PathError{Kind: ErrDownloadFinishing, Path: previousPath}
 			}
 		}
 	}
@@ -257,10 +257,10 @@ func (s *Store) beginLocked(file File, start Attempt) (string, error) {
 	if entry != nil && entry.File.SharedAt.Equal(file.SharedAt) && entry.File.Limits.MaxRequests > 0 {
 		limit := entry.File.Limits.MaxRequests
 		if entry.Link.ID != "" && !entry.Link.Enabled {
-			return "", fmt.Errorf("文件 %q 的下载链接已关闭", file.Path)
+			return "", PathError{Kind: ErrDownloadClosed, Path: file.Path}
 		}
 		if entry.UsedRequests >= limit {
-			return "", fmt.Errorf("文件 %q 的下载次数已用尽", file.Path)
+			return "", PathError{Kind: ErrDownloadsExhausted, Path: file.Path}
 		}
 		wasEnabled := entry.Link.Enabled
 		entry.UsedRequests++

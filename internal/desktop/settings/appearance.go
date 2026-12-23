@@ -1,11 +1,15 @@
 package settings
 
 import (
+	"slices"
+
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/plugins/preferences"
 	"github.com/egoist/mygo/ui"
 
 	"hakolink/internal/desktop/components"
+	"hakolink/internal/desktop/locales"
 )
 
 const appearanceKey = "appearance"
@@ -40,7 +44,7 @@ func (v View) chooseAppearance(source mygo.ThemeSource) {
 
 func (v View) appearance(c *ui.Context) {
 	ui.Column(c).Gap(6).Children(func() {
-		heading(c, "外观")
+		heading(c, locales.SettingsAppearance())
 		selected := v.Appearance
 		if selected == "" {
 			selected = mygo.ThemeSystem
@@ -51,9 +55,9 @@ func (v View) appearance(c *ui.Context) {
 				label  string
 				icon   *ui.SVG
 			}{
-				{mygo.ThemeLight, "浅色", sunIcon},
-				{mygo.ThemeDark, "深色", moonIcon},
-				{mygo.ThemeSystem, "跟随系统", nil},
+				{mygo.ThemeLight, locales.SettingsLight(), sunIcon},
+				{mygo.ThemeDark, locales.SettingsDark(), moonIcon},
+				{mygo.ThemeSystem, locales.SettingsFollowSystem(), nil},
 			} {
 				variant := components.Outline
 				if selected == option.source {
@@ -72,10 +76,48 @@ func (v View) appearance(c *ui.Context) {
 					radio.Tooltip(option.label)
 				}
 			}
-		}).Row().AlignSelf(ui.Start).Gap(4).Label("外观")
+		}).Row().AlignSelf(ui.Start).Gap(4).Label(locales.SettingsAppearance())
 		if v.appearanceErr != nil {
-			ui.Text(c, "无法保存外观设置："+v.appearanceErr.Error()).Role(ui.RoleAlert).
+			ui.Text(c, locales.SettingsAppearanceSaveFailed(locales.Error(v.appearanceErr))).Role(ui.RoleAlert).
 				TextColor(c.Theme().Danger).FontSize(13).Selectable()
 		}
 	})
+}
+
+func (v View) language(c *ui.Context) {
+	languages := mygo.App.Languages()
+	selected := v.ChosenLocale
+	if selected != "" && !slices.Contains(languages, selected) {
+		selected = ""
+	}
+	options := append([]string{""}, languages...)
+	heading(c, locales.SettingsLanguage())
+	sel := ui.SelectBase(c.Key("language"), &selected)
+	label := languageLabel(selected)
+	components.StyleButton(c, sel.Trigger, components.Outline, false).
+		Padding(5, 10).Width(190).Shrink(0).Justify(ui.SpaceBetween).
+		Label(locales.SettingsLanguage()).Value(label).Children(func() {
+		ui.Text(c, label).MinWidth(0).Grow(1).SingleLine().TruncateMiddle()
+		ui.Text(c, "⌄").TextColor(c.Theme().TextMuted).Shrink(0).AccessHidden(true)
+	})
+	sel.Popup(func(panel ui.Element) {
+		t := c.Theme()
+		panel.Padding(4).Gap(2).Background(t.Background).Border(1, t.Border).Radius(t.Radius)
+		for _, tag := range options {
+			name := languageLabel(tag)
+			item := sel.Item(tag).Label(name).Padding(6, 10).Radius(t.Radius)
+			if item.Highlighted() {
+				item.Background(t.Accent).TextColor(t.AccentText)
+			}
+			item.Children(func() { ui.Text(c, name).SingleLine() })
+		}
+	})
+	sel.Trigger.OnChange(func() { v.SetLocale(selected) })
+}
+
+func languageLabel(tag string) string {
+	if tag == "" {
+		return locales.SettingsFollowSystem()
+	}
+	return i18n.Autonym(tag)
 }

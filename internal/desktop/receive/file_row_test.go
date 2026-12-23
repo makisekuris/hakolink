@@ -1,6 +1,7 @@
 package receive
 
 import (
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -9,8 +10,8 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"hakolink/internal/desktop/components"
+	"hakolink/internal/desktop/locales"
 	"hakolink/internal/share"
-	"hakolink/internal/transferfmt"
 )
 
 func TestReceiveFileDisclosureAndSpeed(t *testing.T) {
@@ -43,7 +44,7 @@ func TestReceiveFileDisclosureAndSpeed(t *testing.T) {
 	if err := v.Click(file.Name); err != nil {
 		t.Fatal(err)
 	}
-	if !v.HasText(file.IP) || !v.HasText(transferfmt.LocalDateTime(now)) {
+	if !v.HasText(file.IP) || !v.HasText(locales.LocalDateTime(now)) {
 		t.Fatalf("missing peer metadata: %v", v.Texts())
 	}
 	session[0].Files[0].Status = share.ReceiveSaved
@@ -62,7 +63,7 @@ func TestReceiveFileProgressAndMetadata(t *testing.T) {
 		{ID: 2, Name: "照片.jpg", SavedName: "照片 (1).jpg", Directory: "/Downloads", IP: "192.168.1.7",
 			StartedAt: start, Bytes: 10, Total: 10, Status: share.ReceiveSaved},
 		{ID: 1, Name: "中断.zip", IP: "192.168.1.6", StartedAt: start, Bytes: 0, Total: 9,
-			Status: share.ReceiveFailed, Error: "磁盘空间不足"},
+			Status: share.ReceiveFailed, Err: errors.New("磁盘空间不足")},
 	}
 	panel := &Panel{}
 	session := share.ReceiveSession{Status: share.ReceiveRevoked, Files: files, MaxBytes: 12 * mebibyte, ExpiresAt: start}

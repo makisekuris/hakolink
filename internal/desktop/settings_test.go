@@ -255,7 +255,7 @@ func TestStartupFailureCanRetry(t *testing.T) {
 		}
 	})
 	if a.server == nil || discoveries != 2 || a.startErr != nil ||
-		!v.HasText(fmt.Sprintf("Listen on: %d", a.server.Port())) || !v.HasText("(仅本机)") {
+		!v.HasText(fmt.Sprintf("端口 %d", a.server.Port())) || !v.HasText("(仅本机)") {
 		t.Fatalf("retry should use the available loopback interface: %v", v.Texts())
 	}
 	if err := v.Click("设置"); err != nil {

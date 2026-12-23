@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/preferences"
 
+	"hakolink/internal/desktop/locales"
 	"hakolink/internal/networkview"
 	"hakolink/internal/share"
 )
@@ -39,7 +40,7 @@ type form struct {
 	port, directory string
 	visibility      networkview.Visibility
 	picker          addressPicker
-	issue           string
+	issue           func() string
 }
 
 func (p *Panel) LoadPreferences() {
@@ -74,7 +75,7 @@ func (p *Panel) changed() bool {
 func (p *Panel) save() bool {
 	port, err := strconv.ParseUint(strings.TrimSpace(p.form.port), 10, 16)
 	if err != nil || port == 0 {
-		p.form.issue = "首选端口必须是 1 到 65535 之间的整数。"
+		p.form.issue = locales.SettingsInvalidPort
 		return false
 	}
 	p.form.port = strconv.Itoa(int(port))
@@ -84,11 +85,11 @@ func (p *Panel) save() bool {
 			prefs.Directory = p.form.directory
 		}
 		if err := preferences.Set(preferencesKey, prefs); err != nil {
-			p.form.issue = "无法保存设置：" + err.Error()
+			p.form.issue = func() string { return locales.SettingsSaveFailed(locales.Error(err)) }
 			return false
 		}
 		p.Port, p.Directory, p.Visibility = prefs.Port, p.form.directory, prefs.Visibility
 	}
-	p.form.issue = ""
+	p.form.issue = nil
 	return true
 }

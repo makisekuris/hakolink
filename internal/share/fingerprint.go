@@ -40,6 +40,8 @@ func sampleSHA256(file io.ReaderAt, size int64) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
+var ErrSourceChangedDuringCheck = errors.New("校验期间源文件发生了变化")
+
 // Sample the descriptor that will serve the response. Reject a path swap
 // or a detectable write during the read.
 func fingerprint(file *os.File, info os.FileInfo) (string, error) {
@@ -52,7 +54,7 @@ func fingerprint(file *os.File, info os.FileInfo) (string, error) {
 		return "", err
 	}
 	if !os.SameFile(info, after) || info.Size() != after.Size() || !info.ModTime().Equal(after.ModTime()) {
-		return "", errors.New("校验期间源文件发生了变化")
+		return "", ErrSourceChangedDuringCheck
 	}
 	return digest, nil
 }

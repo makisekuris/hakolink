@@ -1,12 +1,12 @@
 package sharing
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
 
 	"hakolink/internal/desktop/components"
+	"hakolink/internal/desktop/locales"
 	"hakolink/internal/history"
 	"hakolink/internal/share"
 )
@@ -23,12 +23,13 @@ const (
 )
 
 type groupEdit struct {
-	open                bool
-	op                  groupOperation
-	group               history.Group
-	name, target, issue string
-	picked              selection
-	list                ui.ListState
+	open         bool
+	op           groupOperation
+	group        history.Group
+	name, target string
+	issue        error
+	picked       selection
+	list         ui.ListState
 }
 
 func (v View) newGroup(picked selection) {
@@ -53,19 +54,17 @@ func (d *groupEdit) removesGroup() bool {
 func (d *groupEdit) labels() (title, action, warning string) {
 	switch d.op {
 	case createGroup:
-		return "新建分组", "创建分组", ""
+		return locales.GroupNew(), locales.GroupCreate(), ""
 	case addToGroup:
-		return "加入文件", "确认加入", ""
+		return locales.GroupAddFiles(), locales.GroupConfirmAdd(), ""
 	case moveFiles:
-		return "选择目标分组", "确认移动", ""
+		return locales.GroupSelectTarget(), locales.GroupConfirmMove(), ""
 	case renameGroup:
-		return "重命名分组", "保存名称", ""
+		return locales.GroupRename(), locales.GroupSaveName(), ""
 	case dissolveGroup:
-		return "解散分组？", "确认解散",
-			"分组链接将永久失效。所有文件将回到未分组，单文件链接和下载记录都会保留。"
+		return locales.GroupDissolveTitle(), locales.GroupConfirmDissolve(), locales.GroupDissolveWarning()
 	case removeGroup:
-		return "删除分组和全部共享记录？", "确认删除",
-			fmt.Sprintf("将从共享列表移除组内 %d 个文件并清除下载记录。分组链接和单文件链接都将失效。本机原文件会保留。", len(d.picked))
+		return locales.GroupRemoveTitle(), locales.CommonDelete(), locales.GroupRemoveWarning(len(d.picked))
 	default:
 		panic("unknown group operation")
 	}
@@ -83,8 +82,8 @@ func (v View) groupDialog(c *ui.Context, files []share.Share) {
 		disabled := false
 		variant := components.Primary
 		if d.op == createGroup || d.op == renameGroup {
-			ui.TextInput(c.Key("name"), &d.name).Label("分组名称").Placeholder("分组名称").
-				Height(36).Shrink(0).AutoFocus().OnChange(func() { d.issue = "" }).
+			ui.TextInput(c.Key("name"), &d.name).Label(locales.GroupName()).Placeholder(locales.GroupName()).
+				Height(36).Shrink(0).AutoFocus().OnChange(func() { d.issue = nil }).
 				OnSubmit(func() {
 					if strings.TrimSpace(d.name) != "" {
 						v.saveGroup()
@@ -97,7 +96,7 @@ func (v View) groupDialog(c *ui.Context, files []share.Share) {
 			v.memberPicker(c, files)
 			disabled = disabled || (d.op == addToGroup && len(d.picked) == 0)
 		case moveFiles:
-			ui.Textf(c, "将选中的 %d 个文件移至", len(d.picked)).FontSize(13).TextColor(t.TextMuted)
+			ui.Text(c, locales.GroupMoveFiles(len(d.picked))).FontSize(13).TextColor(t.TextMuted)
 			components.DialogBody(c).MaxHeight(240).Children(func() {
 				ui.RadioGroup(c, func() {
 					for _, g := range v.groups {
@@ -109,26 +108,30 @@ func (v View) groupDialog(c *ui.Context, files []share.Share) {
 							ui.Text(c, g.Name).SingleLine().TruncateMiddle().Shrink(1)
 						})
 					}
-				}).Label("目标分组")
+				}).Label(locales.GroupTarget())
 			})
 			disabled = d.target == ""
 		case dissolveGroup, removeGroup:
 			variant = components.Destructive
-			ui.Text(c, d.group.Name).FontWeight(600).SingleLine().TruncateMiddle().Tooltip(d.group.Name)
-			ui.Text(c, warning)
+			components.DialogBody(c.Key("destructive-warning")).MaxHeight(160).Children(func() {
+				ui.Text(c, d.group.Name).FontWeight(600).SingleLine().TruncateMiddle().Tooltip(d.group.Name)
+				ui.Text(c, warning)
+			})
 		}
 		if d.op == addToGroup || d.op == moveFiles {
 			v.groupLinkNotice(c, files)
 		}
-		if d.issue != "" {
-			ui.Text(c, d.issue).Role(ui.RoleAlert).TextColor(t.Danger).FontSize(13).
-				MaxLines(2).TruncateMiddle().Tooltip(d.issue).Selectable().Shrink(0)
+		if d.issue != nil {
+			issue := locales.Error(d.issue)
+			ui.Text(c, issue).Role(ui.RoleAlert).TextColor(t.Danger).FontSize(13).
+				MaxLines(2).TruncateMiddle().Tooltip(issue).Selectable().Shrink(0)
 		}
 		components.DialogActions(c, func() {
 			if d.op == createGroup || d.op == addToGroup {
-				ui.Textf(c, "已选 %d 项", len(d.picked)).FontSize(13).TextColor(t.TextMuted).Grow(1).AlignSelf(ui.Center)
+				ui.Text(c, locales.SelectionSelectedCount(len(d.picked))).FontSize(13).TextColor(t.TextMuted).
+					Grow(1).AlignSelf(ui.Center).SingleLine().TruncateMiddle()
 			}
-			cancel := components.Button(c, "取消", components.Outline, false).OnClick(func() { v.groupEdit = groupEdit{} })
+			cancel := components.Button(c, locales.CommonCancel(), components.Outline, false).OnClick(func() { v.groupEdit = groupEdit{} })
 			if d.removesGroup() {
 				cancel.AutoFocus()
 			}
@@ -136,7 +139,7 @@ func (v View) groupDialog(c *ui.Context, files []share.Share) {
 		})
 	}).Width(460).Label(title)
 	if d.removesGroup() {
-		dialog.Role(ui.RoleAlertDialog).Description(d.group.Name + "。" + warning)
+		dialog.Role(ui.RoleAlertDialog).Description(locales.GroupDialogDescription(d.group.Name, warning))
 	}
 	if !d.open {
 		v.groupEdit = groupEdit{}
@@ -155,17 +158,17 @@ func (v View) memberPicker(c *ui.Context, files []share.Share) {
 	t := c.Theme()
 	if d.op == addToGroup {
 		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Text(c, "加入到「"+d.group.Name+"」").FontWeight(600).SingleLine().TruncateMiddle().
+			ui.Text(c, locales.GroupAddTo(d.group.Name)).FontWeight(600).SingleLine().TruncateMiddle().
 				Tooltip(d.group.Name).Grow(1).MinWidth(0)
-			components.Button(c, "从文件夹导入", components.Outline, v.Server() == nil || v.picking || len(d.picked) > 0).
+			components.Button(c, locales.FolderImport(), components.Outline, v.Server() == nil || v.picking || len(d.picked) > 0).
 				OnClick(func() { v.chooseFolder(d.group) })
 		})
 		if len(candidates) == 0 {
-			ui.Text(c, "列表中暂无可加入的文件。").TextColor(t.TextMuted)
+			ui.Text(c, locales.GroupNoFilesToAdd()).TextColor(t.TextMuted).MaxLines(2).TruncateMiddle()
 			return
 		}
 	} else {
-		ui.Text(c, "选择已有文件（可选）").FontSize(13).TextColor(t.TextMuted).Shrink(0)
+		ui.Text(c, locales.GroupSelectExisting()).FontSize(13).TextColor(t.TextMuted).Shrink(0)
 		if len(candidates) == 0 {
 			return
 		}
@@ -179,7 +182,7 @@ func (v View) memberPicker(c *ui.Context, files []share.Share) {
 		row := candidates[i]
 		path, name := row.File.Path, row.File.Name
 		_, checked := d.picked[path]
-		check := ui.Checkbox(c, &checked, "").Label("选取 "+name).Description(path).
+		check := ui.Checkbox(c, &checked, "").Label(locales.GroupPickFile(name)).Description(path).
 			AlignItems(ui.Center).Padding(7, 8).Radius(6).Tooltip(path).
 			OnChange(func() { d.picked.toggle(row) })
 		if check.Hovered() || checked {
@@ -191,11 +194,11 @@ func (v View) memberPicker(c *ui.Context, files []share.Share) {
 				ui.Text(c, path).SingleLine().TruncateMiddle().TextColor(t.TextMuted).FontSize(12)
 			})
 			if origin := groupNames[row.Membership.GroupID]; origin != "" {
-				ui.Text(c, fmt.Sprintf("来自 %s", origin)).SingleLine().TruncateMiddle().MaxWidth(130).
-					FontSize(12).TextColor(t.TextMuted).Tooltip("将从「" + origin + "」移出")
+				ui.Text(c, locales.GroupFrom(origin)).SingleLine().TruncateMiddle().MaxWidth(130).
+					FontSize(12).TextColor(t.TextMuted).Tooltip(locales.GroupMoveOut(origin))
 			}
 		})
-	}).Label("可选文件").Height(float32(min(4, len(candidates))*56+8)).Shrink(1).Padding(4).
+	}).Label(locales.GroupAvailableFiles()).Height(float32(min(4, len(candidates))*56+8)).Shrink(1).Padding(4).
 		Border(1, t.Border).Radius(8)
 }
 
@@ -224,7 +227,7 @@ func (v View) saveGroup() {
 		}
 	}
 	if err != nil {
-		d.issue = err.Error()
+		d.issue = err
 		return
 	}
 	if d.op != renameGroup {

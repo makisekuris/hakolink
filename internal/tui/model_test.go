@@ -313,7 +313,7 @@ func TestScrollWrappedLinksAndFileDetails(t *testing.T) {
 			LinkPath: "/r/AbCd", ExpiresAt: time.Now().Add(share.ReceiveLinkLifetime), Status: share.ReceiveOpen,
 			Files: []share.ReceivedFile{{
 				Name: "测试🧑‍💻\u202e.txt", IP: "192.168.10.9", Total: -1, Bytes: 456,
-				Status: share.ReceiveFailed, Error: "disk\rfull\u009b", StartedAt: time.Now(),
+				Status: share.ReceiveFailed, Err: errors.New("disk\rfull\u009b"), StartedAt: time.Now(),
 			}},
 		},
 	}

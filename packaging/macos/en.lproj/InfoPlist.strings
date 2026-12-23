@@ -1,0 +1,2 @@
+"NSLocalNetworkUsageDescription" = "Allow devices on your local network to download shared files and upload files through receive links.";
+"NSDownloadsFolderUsageDescription" = "Save files sent through receive links in your Downloads folder.";

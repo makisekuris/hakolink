@@ -1,12 +1,13 @@
 package sharing
 
 import (
-	"fmt"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
+	"hakolink/internal/desktop/locales"
 	"hakolink/internal/history"
 	"hakolink/internal/share"
 	"hakolink/internal/transferfmt"
@@ -57,7 +58,7 @@ func connectionsFor(file share.Share, downloads []history.Download) []connection
 func (p *Panel) connections(c *ui.Context, file share.Share, downloads []history.Download) {
 	rows := connectionsFor(file, downloads)
 	if len(rows) == 0 {
-		ui.Text(c, "暂无连接记录").TextColor(c.Theme().TextMuted).PaddingY(2).
+		ui.Text(c, locales.ShareNoConnectionRecords()).TextColor(c.Theme().TextMuted).PaddingY(2).
 			MarginStart(c.Theme().Space(drawerTextSpacing))
 		return
 	}
@@ -74,7 +75,7 @@ func (p *Panel) connections(c *ui.Context, file share.Share, downloads []history
 	}
 	ui.List(c.Key("connections"), &p.drawer.list, len(rows), func(i int) {
 		connectionCard(c, rows[i])
-	}).Grow(1).Gap(9).Label("下载连接记录")
+	}).Grow(1).Gap(9).Label(locales.ShareDownloadConnectionRecords())
 }
 
 func connectionCard(c *ui.Context, row connection) {
@@ -97,9 +98,9 @@ func connectionCard(c *ui.Context, row connection) {
 		}
 		if last.Status == history.Completed && first.Offset >= 0 {
 			if first.Offset == 0 && covered >= uint64(d.File.Size) {
-				status = "已发送完整文件"
+				status = locales.ShareCompleteFile()
 			} else {
-				status = "分段已完成"
+				status = locales.ShareSegmentComplete()
 			}
 		}
 	} else {
@@ -109,9 +110,9 @@ func connectionCard(c *ui.Context, row connection) {
 	if len(row.active) > 0 {
 		end = time.Time{}
 		statusColor = t.Accent
-		status = "下载中"
+		status = locales.ShareDownloading()
 		if len(d.Attempts) > 0 {
-			status = "续传中"
+			status = locales.ShareResuming()
 		}
 		for _, tr := range row.active {
 			covered = max(covered, d.CoveredWith(tr.Offset, tr.BytesSent))
@@ -119,14 +120,14 @@ func connectionCard(c *ui.Context, row connection) {
 	}
 	drawerCard(c, 13).Gap(7).Children(func() {
 		ui.Row(c).Gap(8).Children(func() {
-			ui.Text(c, ip).Grow(1).Font("monospace").FontWeight(600).Selectable()
-			ui.Text(c, status).FontSize(12).FontWeight(600).TextColor(statusColor)
+			ui.Text(c, ip).Grow(1).MinWidth(0).Font("monospace").FontWeight(600).Selectable()
+			ui.Text(c, status).FontSize(12).FontWeight(600).TextColor(statusColor).Shrink(0)
 		})
 		if offset < 0 {
-			ui.Textf(c, "响应已发送 %s", transferfmt.ByteSize(covered)).FontFeatures("tnum")
+			ui.Text(c, locales.ShareResponseSent(transferfmt.ByteSize(covered))).FontFeatures("tnum")
 		} else {
-			ui.Textf(c, "已传 %s / 文件 %s", transferfmt.ByteSize(covered), transferfmt.ByteSize(uint64(d.File.Size))).
-				FontFeatures("tnum").Tooltip(fmt.Sprintf("已传文件内容 %d 字节，文件总计 %d 字节。", covered, d.File.Size))
+			ui.Text(c, locales.ShareTransferred(transferfmt.ByteSize(covered), transferfmt.ByteSize(uint64(d.File.Size)))).
+				FontFeatures("tnum").Tooltip(locales.ShareTransferredTooltip(strconv.FormatUint(covered, 10), strconv.FormatInt(d.File.Size, 10)))
 		}
 		ui.Text(c, timeRange(start, end)).FontSize(12).FontFeatures("tnum").TextColor(t.TextMuted)
 	})
@@ -134,10 +135,10 @@ func connectionCard(c *ui.Context, row connection) {
 
 func timeRange(start, end time.Time) string {
 	if end.IsZero() {
-		return transferfmt.LocalDateTime(start) + " 开始"
+		return locales.ShareStarted(locales.LocalDateTime(start))
 	}
 	if start.Local().Format(time.DateOnly) == end.Local().Format(time.DateOnly) {
-		return transferfmt.LocalDateTime(start) + " — " + end.Local().Format(time.TimeOnly)
+		return locales.ShareTimeRange(locales.LocalDateTime(start), locales.LocalTime(end))
 	}
-	return transferfmt.LocalDateTime(start) + " — " + transferfmt.LocalDateTime(end)
+	return locales.ShareTimeRange(locales.LocalDateTime(start), locales.LocalDateTime(end))
 }

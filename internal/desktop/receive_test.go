@@ -11,6 +11,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"hakolink/internal/desktop/locales"
 	"hakolink/internal/desktop/settings"
 	"hakolink/internal/history"
 	"hakolink/internal/lan"
@@ -113,7 +114,7 @@ func TestReceiveLinkControlsAtMinimumSize(t *testing.T) {
 		button.Bounds.X < copyButton.Bounds.X+copyButton.Bounds.W || removeButton.Bounds.X < button.Bounds.X+button.Bounds.W {
 		t.Fatalf("open link controls at minimum width: copy %+v, switch %+v, remove %+v", copyButton, button, removeButton)
 	}
-	if !v.HasText(first.ExpiresAt.Local().Format("15:04")+" 到期") || v.HasText("选择文件夹…") {
+	if !v.HasText(locales.Minute(first.ExpiresAt.Local())+" 到期") || v.HasText("选择文件夹…") {
 		t.Fatalf("missing deadline or misplaced folder settings: %v", v.Texts())
 	}
 	click("添加接收链接")

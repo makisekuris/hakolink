@@ -1,10 +1,9 @@
 package desktop
 
 import (
-	"fmt"
-
 	"github.com/egoist/mygo/ui"
 
+	"hakolink/internal/desktop/locales"
 	"hakolink/internal/desktop/receive"
 	"hakolink/internal/share"
 )
@@ -38,25 +37,25 @@ func transferTabStates(files []share.Share, inbox []share.ReceiveSession) [2]tra
 		uploads += receive.ActiveCount(session.Files)
 	}
 
-	out := transferTabState{name: "共享文件", status: "暂无共享"}
+	out := transferTabState{name: locales.TabsShare(), status: locales.TabsNoShares()}
 	switch {
 	case downloads > 0:
 		out.level = activityTransferring
-		out.status = fmt.Sprintf("可下载 %d · %d 个下载连接", shared, downloads)
-		out.description = fmt.Sprintf("%d 个文件可下载，%d 个连接正在下载", shared, downloads)
+		out.status = locales.TabsDownloadStatus(shared, downloads)
+		out.description = locales.TabsDownloadDetail(shared, downloads)
 	case shared > 0:
 		out.level = activityReady
-		out.status = fmt.Sprintf("%d 个文件可下载", shared)
+		out.status = locales.TabsAvailable(shared)
 	}
-	in := transferTabState{name: "接收文件", status: "链接未开启"}
+	in := transferTabState{name: locales.TabsReceive(), status: locales.TabsNoLinks()}
 	switch {
 	case uploads > 0:
 		in.level = activityTransferring
-		in.status = fmt.Sprintf("正在接收 %d 个文件", uploads)
-		in.description = fmt.Sprintf("%d 个链接开放，正在接收 %d 个文件", open, uploads)
+		in.status = locales.TabsReceiving(uploads)
+		in.description = locales.TabsReceiveDetail(open, uploads)
 	case open > 0:
 		in.level = activityReady
-		in.status = fmt.Sprintf("%d 个链接等待上传", open)
+		in.status = locales.TabsWaiting(open)
 	}
 	return [2]transferTabState{out, in}
 }

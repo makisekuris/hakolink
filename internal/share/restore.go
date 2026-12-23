@@ -24,8 +24,26 @@ func restorableLinks(rows []history.Summary, now time.Time) []history.Summary {
 	})
 }
 
-func waitingSource(detail string) SourceStatus {
-	return SourceStatus{Kind: SourceWaiting, Detail: detail + " 校验通过后将自动恢复共享。"}
+// Keep the reason in the snapshot so a pending recovery can be described
+// in the current language without reopening the file.
+var (
+	ErrVerifyingSource   = errors.New("verifying source file")
+	ErrSourceTimeChanged = errors.New("source modification time changed")
+	ErrVolumeDetached    = errors.New("volume disconnected")
+	ErrVolumeAttached    = errors.New("volume reconnected")
+	ErrStorageOffline    = errors.New("source storage unavailable")
+	ErrVolumeMissing     = errors.New("original volume not found")
+	ErrVolumeMismatch    = errors.New("file on current volume does not match")
+	ErrSourceNotFound    = errors.New("file or volume not found")
+)
+
+type SourceRefreshError struct{ Err error }
+
+func (e SourceRefreshError) Error() string { return fmt.Sprintf("update shared file: %v", e.Err) }
+func (e SourceRefreshError) Unwrap() error { return e.Err }
+
+func waitingSource(err error) SourceStatus {
+	return SourceStatus{Kind: SourceWaiting, Err: err}
 }
 
 // An individual rename on a mounted volume still revokes a live link.
@@ -67,17 +85,17 @@ func (f *sharedFile) openForRestore(recovering bool, event *VolumeEvent) (*os.Fi
 func (f *sharedFile) verifySource(file *os.File, info os.FileInfo, recovering bool) (history.File, SourceStatus) {
 	meta, err := sourceMetadata(file, info)
 	if err != nil {
-		return meta, waitingSource(err.Error())
+		return meta, waitingSource(err)
 	}
 	otherVolume := false
 	if f.link.VolumeID != "" && (recovering || compareSource(f.share.File, meta).Kind != SourceOK) {
 		volume, relative, err := locateVolume(file.Name())
 		if err != nil {
-			return meta, waitingSource(err.Error())
+			return meta, waitingSource(err)
 		}
 		otherVolume = volume != f.link.VolumeID
 		if file.Name() != f.share.Path && (otherVolume || relative != f.link.RelativePath) {
-			return meta, waitingSource("未找到原来的存储卷。")
+			return meta, waitingSource(ErrVolumeMissing)
 		}
 	}
 	// A remount can change file IDs. An idle link on the same volume
@@ -89,11 +107,11 @@ func (f *sharedFile) verifySource(file *os.File, info os.FileInfo, recovering bo
 	// Sample each freshly opened descriptor, even with unchanged metadata.
 	digest, err := fingerprint(file, info)
 	if err != nil {
-		return meta, waitingSource(err.Error())
+		return meta, waitingSource(err)
 	}
 	if !matchesSource(f.share.File, meta, f.link, digest) {
 		if otherVolume {
-			return meta, waitingSource("当前存储卷上的文件与原文件不符，正在等待原存储卷。")
+			return meta, waitingSource(ErrVolumeMismatch)
 		}
 		return meta, SourceStatus{Kind: SourceModified}
 	}
@@ -110,9 +128,9 @@ func (s *Server) openSource(f *sharedFile, recovering bool, event *VolumeEvent) 
 	if err != nil {
 		status = sourcePathError(err)
 		if status.Kind == SourceMissing && (recovering || f.volumeUnavailable()) {
-			status = waitingSource("暂时找不到原文件或存储卷。")
+			status = waitingSource(ErrSourceNotFound)
 		} else if recovering && status.Kind == SourceUnavailable {
-			status = waitingSource(status.Detail)
+			status = waitingSource(status.Err)
 		}
 	} else {
 		meta, status = f.verifySource(file, info, recovering)
@@ -128,7 +146,7 @@ func (s *Server) openSource(f *sharedFile, recovering bool, event *VolumeEvent) 
 	if s.downloadOpen(f, time.Now()) && f.pendingVolume == nil {
 		if refresh {
 			if err := s.store.RefreshSource(f.share.Path, meta); err != nil {
-				status = waitingSource(fmt.Sprintf("无法更新共享记录（%v）。", err))
+				status = waitingSource(SourceRefreshError{err})
 			} else if meta.Path != f.share.Path {
 				delete(s.byPath, f.share.Path)
 				s.byPath[meta.Path] = f

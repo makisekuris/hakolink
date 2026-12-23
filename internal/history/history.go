@@ -2,7 +2,6 @@
 package history
 
 import (
-	"errors"
 	"math"
 	"time"
 )
@@ -18,7 +17,7 @@ func (l ShareLimits) SingleUse() bool { return l.MaxRequests == 1 }
 
 func (l ShareLimits) Validate() error {
 	if l.LifetimeHours < 0 || l.LifetimeHours > math.MaxInt64/int64(time.Hour) {
-		return errors.New("有效期超出可用的小时范围")
+		return ErrInvalidShareLifetime
 	}
 	return nil
 }

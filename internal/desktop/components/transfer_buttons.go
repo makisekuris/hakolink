@@ -1,6 +1,10 @@
 package components
 
-import "github.com/egoist/mygo/ui"
+import (
+	"github.com/egoist/mygo/ui"
+
+	"hakolink/internal/desktop/locales"
+)
 
 const TransferButtonRadius = 6
 
@@ -60,21 +64,21 @@ func ShareButton(c *ui.Context, linkName string, available bool, onClick func())
 		ui.Box(c).Width(smallButtonHeight).Shrink(0).AccessHidden(true)
 		return
 	}
-	transferIconButton(c, shareIcon, "分享 / 复制 "+linkName, "分享 / 复制链接", Outline, false).
+	transferIconButton(c, shareIcon, locales.TransferShare(linkName), locales.TransferShareHint(), Outline, false).
 		OnClick(onClick)
 }
 
 func RemoveButton(c *ui.Context, name string, disabled bool) ui.Element {
-	return transferIconButton(c, trashIcon, "从列表删除 "+name, "从列表删除", Destructive, disabled)
+	return transferIconButton(c, trashIcon, locales.TransferRemove(name), locales.TransferRemoveHint(), Destructive, disabled)
 }
 
 func SelectionButton(c *ui.Context, selecting, disabled bool) ui.Element {
 	if selecting {
-		return transferIconButton(c, closeIcon, "取消", "取消选择", Outline, disabled)
+		return transferIconButton(c, closeIcon, locales.CommonCancel(), locales.TransferCancelSelection(), Outline, disabled)
 	}
-	return transferIconButton(c, listChecksIcon, "选择", "选择文件", Outline, disabled)
+	return transferIconButton(c, listChecksIcon, locales.CommonSelect(), locales.TransferSelectFiles(), Outline, disabled)
 }
 
 func CloseButton(c *ui.Context, label string) ui.Element {
-	return transferIconButton(c, closeIcon, label, "关闭", Outline, false)
+	return transferIconButton(c, closeIcon, label, locales.CommonClose(), Outline, false)
 }

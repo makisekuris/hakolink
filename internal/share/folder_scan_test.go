@@ -133,7 +133,7 @@ func TestScanFolderSkipsLinksAndPrivateDirectoryAliases(t *testing.T) {
 	}
 	for _, path := range []string{sub, filepath.Join(root, "alias", "child")} {
 		nested, err := ScanFolder(t.Context(), path, opts)
-		if err != nil || len(nested.Files) != 0 || len(nested.Issues) != 1 || !errors.Is(nested.Issues[0].Err, errFolderExcluded) {
+		if err != nil || len(nested.Files) != 0 || len(nested.Issues) != 1 || !errors.Is(nested.Issues[0].Err, ErrFolderExcluded) {
 			t.Fatalf("private data selection %q: %+v %v", path, nested, err)
 		}
 	}

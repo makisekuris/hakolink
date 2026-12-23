@@ -1,8 +1,6 @@
 package share
 
 import (
-	"errors"
-	"fmt"
 	"math"
 	"os"
 )
@@ -16,21 +14,21 @@ type ReceiveSpace struct {
 func ReceiveDirectorySpace(directory string) (ReceiveSpace, error) {
 	info, err := os.Stat(directory)
 	if err != nil {
-		return ReceiveSpace{}, fmt.Errorf("无法读取接收目录：%w", err)
+		return ReceiveSpace{}, ReceiveDirectoryError{Kind: ErrReceiveDirectoryRead, Directory: directory, Detail: err}
 	}
 	if !info.IsDir() {
-		return ReceiveSpace{}, fmt.Errorf("%q 不是目录", directory)
+		return ReceiveSpace{}, ReceiveDirectoryError{Kind: ErrReceiveNotDirectory, Directory: directory}
 	}
 	space, err := receiveFilesystemSpace(directory)
 	if err != nil {
-		return ReceiveSpace{}, fmt.Errorf("无法读取接收目录 %q 的磁盘空间：%w", directory, err)
+		return ReceiveSpace{}, ReceiveDirectoryError{Kind: ErrReceiveSpaceRead, Directory: directory, Detail: err}
 	}
 	return space, nil
 }
 
 func receiveSpaceFromBlocks(available, total, blockSize uint64) (ReceiveSpace, error) {
 	if blockSize == 0 || total > math.MaxUint64/blockSize || available > math.MaxUint64/blockSize {
-		return ReceiveSpace{}, errors.New("磁盘报告的容量无法换算为字节数")
+		return ReceiveSpace{}, ErrReceiveSpaceOverflow
 	}
 	return ReceiveSpace{Available: available * blockSize, Total: total * blockSize}, nil
 }

@@ -184,7 +184,7 @@ func (m *model) layoutFiles() {
 		case share.ReceiveSaved:
 			r.add("  已存入 "+filepath.Join(file.Directory, file.SavedName), nil)
 		case share.ReceiveFailed:
-			r.add("  错误 "+file.Error, nil)
+			r.add("  错误 "+file.Err.Error(), nil)
 		}
 	}
 	m.files = r.lines

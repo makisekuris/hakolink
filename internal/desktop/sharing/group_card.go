@@ -1,11 +1,10 @@
 package sharing
 
 import (
-	"fmt"
-
 	"github.com/egoist/mygo/ui"
 
 	"hakolink/internal/desktop/components"
+	"hakolink/internal/desktop/locales"
 	"hakolink/internal/history"
 	"hakolink/internal/share"
 )
@@ -69,7 +68,7 @@ func (v View) listRow(c *ui.Context, row listRow, first bool) {
 	if row.group.ID == "" {
 		ui.Column(c).PaddingTop(8).Children(func() {
 			if row.file == nil {
-				ui.Textf(c, "未分组 · %d", len(row.members)).FontSize(13).FontWeight(600).TextColor(t.TextMuted).PaddingTop(6)
+				ui.Text(c, locales.GroupUngrouped(len(row.members))).FontSize(13).FontWeight(600).TextColor(t.TextMuted).PaddingTop(6)
 			} else {
 				v.file(c, *row.file)
 			}
@@ -114,23 +113,23 @@ func (v View) groupHeader(c *ui.Context, g history.Group, members []*share.Share
 			available++
 		}
 	}
-	count := fmt.Sprintf("%d/%d 已共享 · %d 个可下载", enabled, len(members), available)
-	hint := "管理组内文件的共享状态"
+	count := locales.GroupShareCount(enabled, len(members), available)
+	hint := locales.GroupManageHint()
 	running := v.Server() != nil
 	open := running && enabled > 0
 	switch {
 	case len(members) == 0:
-		count, hint = "0 个文件", "加入文件后可控制共享"
+		count, hint = locales.GroupEmptyCount(), locales.GroupAddHint()
 	case !running:
-		count, hint = fmt.Sprintf("%d 个文件 · 服务已停止", len(members)), "启动服务后可控制共享"
+		count, hint = locales.GroupOfflineCount(len(members)), locales.GroupStartHint()
 	case v.batch.result != nil && v.batch.group.ID == g.ID:
-		count = "正在关闭共享…"
+		count = locales.GroupClosing()
 		if v.batch.enable {
-			count = "正在共享文件…"
+			count = locales.GroupSharingInProgress()
 		}
 		hint = count
 	case !open:
-		hint = "共享文件后，原分组链接可再次访问"
+		hint = locales.GroupLinkReopenHint()
 	}
 	ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
 		ui.Column(c).Grow(1).Basis(0).MinWidth(0).AlignItems(ui.Start).Gap(2).Children(func() {
@@ -143,7 +142,7 @@ func (v View) groupHeader(c *ui.Context, g history.Group, members []*share.Share
 			return
 		}
 		components.TransferActions(c).Children(func() {
-			title := g.Name + " 的分组链接"
+			title := locales.GroupLinkTitle(g.Name)
 			components.ShareButton(c.Key("share-links"), title, open, func() {
 				v.ShowLinks(share.GroupLinkPath(g), title)
 			})
@@ -157,7 +156,7 @@ func (v View) groupHeader(c *ui.Context, g history.Group, members []*share.Share
 func (v View) groupTitle(c *ui.Context, g history.Group, count string) {
 	t := c.Theme()
 	open := !v.collapsed[g.ID]
-	toggle := ui.ButtonBase(c.Key("fold")).Role(ui.RoleButton).Expanded(open).Label("分组 " + g.Name).
+	toggle := ui.ButtonBase(c.Key("fold")).Role(ui.RoleButton).Expanded(open).Label(locales.GroupLabel(g.Name)).
 		Description(count).Tooltip(g.Name).Shrink(1).MinWidth(0).MinHeight(24).
 		Justify(ui.Start).Gap(6).Radius(6).Cursor(ui.CursorPointer)
 	if toggle.Hovered() {

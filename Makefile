@@ -2,6 +2,7 @@ GO ?= go
 GOOS ?= $(shell $(GO) env GOOS)
 GOARCH ?= $(shell $(GO) env GOARCH)
 DIST ?= dist
+MYGO = $(GO) run github.com/egoist/mygo/cmd/mygo@$(shell $(GO) list -m -f '{{.Version}}' github.com/egoist/mygo)
 
 OUT = $(DIST)/$(GOOS)-$(GOARCH)
 EXE = $(if $(filter windows,$(GOOS)),.exe)
@@ -14,6 +15,15 @@ PLATFORMS = darwin-amd64 darwin-arm64 linux-amd64 linux-arm64 windows-amd64 wind
 
 build: cli desktop
 
+.PHONY: i18n i18n-check
+
+i18n:
+	$(MYGO) generate
+
+i18n-check:
+	$(MYGO) i18n check
+	$(GO) test ./internal/desktop/locales
+
 cli:
 	mkdir -p "$(OUT)"
 	CGO_ENABLED=0 GOOS=$(GOOS) GOARCH=$(GOARCH) $(GO) build -trimpath -o "$(OUT)/hakolink$(EXE)" ./cmd/hakolink
@@ -24,6 +34,7 @@ ifeq ($(GOOS),darwin)
 	read -r version build < internal/buildinfo/VERSION && \
 		sed -e "s/@VERSION@/$${version%%-*}/" -e "s/@BUNDLE_BUILD@/$$build/" \
 			packaging/macos/Info.plist > "$(MACOS_CONTENTS)/Info.plist"
+	cp -R packaging/macos/*.lproj "$(MACOS_CONTENTS)/Resources/"
 	cp assets/App/Desktop/HakoLink-App-Light.icns "$(MACOS_CONTENTS)/Resources/HakoLink.icns"
 	CGO_ENABLED=0 GOOS=$(GOOS) GOARCH=$(GOARCH) $(GO) build -trimpath -o "$(MACOS_CONTENTS)/MacOS/hakolink" .
 else ifeq ($(GOOS),linux)

@@ -9,6 +9,7 @@ import (
 
 	"hakolink/internal/buildinfo"
 	"hakolink/internal/desktop/components"
+	"hakolink/internal/desktop/locales"
 )
 
 type releaseStatus struct {
@@ -38,9 +39,9 @@ var updateShield = ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" fill="none" 
 
 func (a *application) releaseBadge(c *ui.Context, compact bool) {
 	update := a.release.update
-	const action = "可更新"
-	label := action + " " + update.Version
-	text, tooltip := label, "查看 "+update.Version+" 的发布页"
+	action := locales.UpdateAction()
+	label := locales.UpdateVersion(update.Version)
+	text, tooltip := label, locales.UpdateShow(update.Version)
 	variant := components.Warning
 	if compact {
 		text, tooltip = action, label
@@ -56,7 +57,7 @@ func (a *application) releaseBadge(c *ui.Context, compact bool) {
 	}).OnClick(func() {
 		c.OpenURLThen(update.URL, func(err error) {
 			if err != nil {
-				a.report("无法打开发布页", err.Error())
+				a.report(locales.UpdateOpenFailed(), err.Error())
 			}
 		})
 	})
@@ -73,11 +74,11 @@ func (a *application) settingsRelease(c *ui.Context) {
 			SingleLine().TruncateMiddle().TextColor(t.TextMuted).Tooltip(version)
 		switch {
 		case a.release.checking:
-			ui.Text(c, "正在检查版本…").Role(ui.RoleStatus).FontSize(fontSize).TextColor(t.TextMuted)
+			ui.Text(c, locales.UpdateChecking()).Role(ui.RoleStatus).FontSize(fontSize).TextColor(t.TextMuted)
 		case a.release.err != nil:
-			ui.Text(c, "无法检查版本").Role(ui.RoleStatus).FontSize(fontSize).TextColor(t.TextMuted).Tooltip(a.release.err.Error())
+			ui.Text(c, locales.UpdateFailed()).Role(ui.RoleStatus).FontSize(fontSize).TextColor(t.TextMuted).Tooltip(a.release.err.Error())
 		case a.release.update.Version == "":
-			ui.Text(c, "当前为最新版本").Role(ui.RoleStatus).FontSize(fontSize).TextColor(t.TextMuted)
+			ui.Text(c, locales.UpdateCurrent()).Role(ui.RoleStatus).FontSize(fontSize).TextColor(t.TextMuted)
 		default:
 			a.releaseBadge(c, false)
 		}

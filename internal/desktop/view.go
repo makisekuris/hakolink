@@ -5,6 +5,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"hakolink/internal/desktop/components"
+	"hakolink/internal/desktop/locales"
 	"hakolink/internal/desktop/receive"
 	"hakolink/internal/desktop/settings"
 	"hakolink/internal/desktop/sharing"
@@ -47,7 +48,7 @@ func (a *application) view(c *ui.Context) {
 		components.DialogBody(c).MaxHeight(min(220, height/2)).Children(func() {
 			ui.Text(c, a.problem.detail).Selectable()
 		})
-		components.Button(c, "好", components.Primary, false).AlignSelf(ui.End).MinWidth(68).OnClick(func() { a.problem.open = false })
+		components.Button(c, locales.CommonOK(), components.Primary, false).AlignSelf(ui.End).MinWidth(68).OnClick(func() { a.problem.open = false })
 	}).Width(470).Label(a.problem.title)
 }
 
@@ -84,15 +85,18 @@ func (a *application) receiveView() receive.View {
 func (a *application) settingsPanel(c *ui.Context) {
 	v := settings.View{
 		Panel: &a.settings, Server: a.server,
-		NetworkIssue: a.networkIssue, StartErr: a.startErr, NotificationIssue: a.notifications.issue,
+		NetworkIssue: a.networkIssue, StartErr: a.startErr, NotificationIssue: a.notifications.issue(),
 		Start: a.start, Stop: a.closeServer, Report: a.report, Version: a.settingsRelease,
-		OpenFolder: mygo.Shell.OpenPath,
+		OpenFolder: mygo.Shell.OpenPath, SetLocale: mygo.App.SetLocale,
 		ApplyAppearance: func(source mygo.ThemeSource) {
 			if a.window != nil {
 				mygo.Theme.SetSource(source)
 				a.updateAppIcon()
 			}
 		},
+	}
+	if a.window != nil {
+		v.ChosenLocale = mygo.App.ChosenLocale()
 	}
 	if a.history != nil {
 		v.HistoryErr = a.history.Err()

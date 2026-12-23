@@ -67,7 +67,7 @@ func TestListenerHeaderLayoutAtMinimumSize(t *testing.T) {
 	view := ui.NewTester(a.view, 550, 420)
 	for _, theme := range []*ui.Theme{components.Theme(ui.LightTheme()), components.Theme(ui.DarkTheme())} {
 		view.SetDark(theme.Dark)
-		status, ok := view.AccessByRole(ui.RoleStatus, "Listen on: 0")
+		status, ok := view.AccessByRole(ui.RoleStatus, "端口 0")
 		if !ok || !uitest.ContainsInk(view, status.Bounds, theme.Background) || !uitest.ContainsInk(view, status.Bounds, theme.TextMuted) {
 			t.Fatalf("dark=%v: expected plain listener text: %+v", theme.Dark, status)
 		}
@@ -85,7 +85,7 @@ func TestListenerHeaderLayoutAtMinimumSize(t *testing.T) {
 		view.SetTitleBar(bar)
 		heading, hasHeading := view.AccessByRole(ui.RoleHeading, appName)
 		version, hasVersion := view.Find("v" + buildinfo.Version())
-		status, hasStatus := view.AccessByRole(ui.RoleStatus, "Listen on: 0")
+		status, hasStatus := view.AccessByRole(ui.RoleStatus, "端口 0")
 		note, hasNote := view.Find("(部分网络不可用)")
 		settings, hasSettings := view.AccessByRole(ui.RoleButton, "设置")
 		divider, hasDivider := view.AccessByRole(ui.RoleSeparator, "")
@@ -141,7 +141,7 @@ func TestMainWindowReleaseBadge(t *testing.T) {
 		view.SetDark(theme.Dark)
 		version, hasVersion := view.Find("v" + buildinfo.Version())
 		badge, hasBadge := view.AccessByRole(ui.RoleButton, label)
-		listener, hasListener := view.AccessByRole(ui.RoleStatus, "Listen on: 0")
+		listener, hasListener := view.AccessByRole(ui.RoleStatus, "端口 0")
 		settings, hasSettings := view.AccessByRole(ui.RoleButton, "设置")
 		_, hasTooltip := view.AccessByRole(ui.RoleTooltip, "")
 		if !hasVersion || !hasBadge || !hasListener || !hasSettings || !badge.Focusable ||

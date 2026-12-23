@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
-	"fmt"
 	"mime"
 	"net"
 	"os"
@@ -67,7 +66,7 @@ func (s *Server) shareFile(path string, saved *history.File, limits history.Shar
 			s.mu.Unlock()
 			if open {
 				if row.Source.Kind == SourceUnavailable || row.Source.Kind == SourceWaiting {
-					return Share{}, errors.New(row.Source.Detail)
+					return Share{}, row.Source.Err
 				}
 				if err := checkSavedSelection(saved, row.File); err != nil {
 					return Share{}, err
@@ -88,7 +87,7 @@ func (s *Server) shareFile(path string, saved *history.File, limits history.Shar
 
 func checkSavedSelection(saved *history.File, current history.File) error {
 	if saved != nil && compareSource(*saved, current).Kind != SourceOK {
-		return fmt.Errorf("%q 与上次分享的文件版本不符", current.Path)
+		return SavedSelectionError{Path: current.Path}
 	}
 	return nil
 }
@@ -125,7 +124,7 @@ func (s *Server) publish(path string, saved *history.File, limits history.ShareL
 		if matchesSource(old.File, meta, old.Link, link.SampleSHA256) {
 			link.ID = old.Link.ID
 		} else if saved != nil {
-			return Share{}, false, fmt.Errorf("%q 与上次分享的文件版本不符", path)
+			return Share{}, false, SavedSelectionError{Path: path}
 		}
 	}
 	if expected != nil {

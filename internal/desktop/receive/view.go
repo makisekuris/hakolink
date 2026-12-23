@@ -1,12 +1,13 @@
 package receive
 
 import (
-	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
 	"hakolink/internal/desktop/components"
+	"hakolink/internal/desktop/locales"
 	"hakolink/internal/share"
 	"hakolink/internal/transferfmt"
 )
@@ -52,16 +53,16 @@ func (v View) Snapshot(c *ui.Context) []share.ReceiveSession {
 func (v View) List(c *ui.Context, live []share.ReceiveSession) {
 	p := v.Panel
 	rows := p.rows(live)
-	hint := "暂无接收会话"
+	hint := locales.ReceiveEmpty()
 	if v.Server() == nil {
-		hint = "启动服务后可开启接收链接"
+		hint = locales.ReceiveServiceRequired()
 	}
 	p.list.Key = func(i int) any { return rows[i].number }
 	components.TransferList(c, &p.list, len(rows), components.TransferListOptions{
-		Label:        "接收会话",
-		ToolbarLabel: "接收文件操作",
+		Label:        locales.ReceiveSessionList(),
+		ToolbarLabel: locales.ReceiveToolbar(),
 		EmptyHint:    hint,
-		AddLabel:     "添加接收链接",
+		AddLabel:     locales.ReceiveAdd(),
 		AddDisabled:  v.Server() == nil || v.Directory == "" || v.Choosing,
 		OnAdd:        func() { p.newForm(v.Directory, v.Downloads) },
 	}, func(i int) {
@@ -76,35 +77,36 @@ func (v View) Dialogs(c *ui.Context) {
 	v.formDialog(c)
 }
 
-func sessionName(number int) string { return fmt.Sprintf("接收会话 %d", number) }
+func sessionName(number int) string { return locales.ReceiveSession(strconv.Itoa(number)) }
 
 func (v View) sessionCard(c *ui.Context, session share.ReceiveSession, number int, live bool) {
 	server := v.Server()
 	name := sessionName(number)
 	open := live && session.Status == share.ReceiveOpen
-	state := "已关闭"
+	state := locales.ReceiveClosed()
 	if open {
-		state = "接收中"
+		state = locales.ReceiveReceiving()
 	} else if live && session.Status == share.ReceiveExpired {
-		state = "已过期"
+		state = locales.ReceiveExpired()
 	}
 	deadline, hint := deadlineLabel(session, live, time.Now())
 	components.TransferCard(c, ActiveCount(session.Files) > 0, func() {
 		components.TransferTitle(c, name).Role(ui.RoleHeading)
 		components.SummaryRow(c).Wrap().GapX(12).GapY(3).Children(func() {
 			components.SummaryStatus(c, deadline, hint, state, open)
-			ui.Text(c, "单文件上限 "+transferfmt.ByteSize(uint64(session.MaxBytes))).SingleLine()
+			ui.Text(c, locales.ReceiveLimit(transferfmt.ByteSize(uint64(session.MaxBytes)))).SingleLine()
 		})
 	}, func() {
 		if live && session.Status == share.ReceiveExpired {
 			v.renewButton(c.Key("renew"), number, session.LinkPath)
 		} else {
-			components.ShareButton(c.Key("links"), name+" 的链接", open, func() {
+			linkTitle := locales.ReceiveLink(name)
+			components.ShareButton(c.Key("links"), linkTitle, open, func() {
 				if server == nil || server != v.Server() {
-					v.Toast("会话状态已变更，请查看当前状态")
+					v.Toast(locales.ReceiveServiceChanged())
 					return
 				}
-				v.ShowLinks(session.LinkPath, name+" 的链接")
+				v.ShowLinks(session.LinkPath, linkTitle)
 			})
 			toggle := v.statusSwitch(c.Key("receive-status"), name, session, open, live)
 			if v.focusAfterRenew == number {
@@ -126,17 +128,17 @@ func (v View) sessionCard(c *ui.Context, session share.ReceiveSession, number in
 func (v View) statusSwitch(c *ui.Context, name string, session share.ReceiveSession, open, live bool) ui.Element {
 	server := v.Server()
 	value := open
-	hint := "关闭链接，已开始的上传可以继续"
+	hint := locales.ReceiveCloseLinkHint()
 	switch {
 	case !live:
-		hint = "此链接随上一轮服务停止而关闭"
+		hint = locales.ReceiveArchivedLinkHint()
 	case !open:
-		hint = "重新开启原链接，沿用原有效期"
+		hint = locales.ReceiveReopenLinkHint()
 	}
 	return components.LinkSwitch(c.Key("receive-switch"), &value, open, !live || server == nil,
-		name+" · 接收链接", hint).OnChange(func() {
+		locales.ReceiveLinkSwitch(name), hint).OnChange(func() {
 		if server == nil || server != v.Server() || !server.SetReceiveOpen(session.LinkPath, value) {
-			v.Toast("接收链接已过期或不可用")
+			v.Toast(locales.ReceiveLinkUnavailable())
 		}
 	})
 }
@@ -144,12 +146,12 @@ func (v View) statusSwitch(c *ui.Context, name string, session share.ReceiveSess
 func deadlineLabel(session share.ReceiveSession, live bool, now time.Time) (string, string) {
 	switch {
 	case !live:
-		return "上次服务已停止", "此链接随上一轮服务停止而关闭"
+		return locales.ReceiveLastServiceStopped(), locales.ReceiveArchivedLinkHint()
 	case !session.ExpiresAt.IsZero():
-		return localMinute(session.ExpiresAt, now) + " 到期", transferfmt.LocalDateTime(session.ExpiresAt)
+		return locales.ReceiveExpires(localMinute(session.ExpiresAt, now)), locales.LocalDateTime(session.ExpiresAt)
 	case session.Status == share.ReceiveOpen:
-		return "不失效", share.ReceiveNoExpiryNotice
+		return locales.CommonNever(), locales.ReceiveNoExpiryNotice()
 	default:
-		return "原设为不失效", "重新开启后，原链接仍不设到期时间"
+		return locales.ReceiveOriginalNever(), locales.ReceiveOriginalNeverHint()
 	}
 }

@@ -174,9 +174,9 @@ func (s *Server) serveUpload(w http.ResponseWriter, r *http.Request, auth receiv
 		case errors.Is(err, errReceiveFirstByte):
 			http.Error(w, "Incomplete upload", http.StatusBadRequest)
 			return
-		case errors.Is(err, errReceiveTooLarge):
+		case errors.Is(err, ErrReceiveTooLarge):
 			status = http.StatusRequestEntityTooLarge
-		case errors.Is(err, errReceiveInput):
+		case errors.Is(err, ErrReceiveInput):
 			status = http.StatusBadRequest
 		}
 		http.Error(w, http.StatusText(status), status)

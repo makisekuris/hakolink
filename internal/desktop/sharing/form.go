@@ -2,10 +2,10 @@ package sharing
 
 import (
 	"errors"
-	"fmt"
 	"strconv"
 	"strings"
 
+	"hakolink/internal/desktop/locales"
 	"hakolink/internal/history"
 	"hakolink/internal/share"
 )
@@ -16,12 +16,12 @@ type shareForm struct {
 	index                      int
 	saved                      map[string]history.ShareLimits
 	lifetimeHours, maxRequests string
-	issue                      string
+	issue                      error
 }
 
 func (f *shareForm) loadCurrent() {
 	limits := f.saved[f.files[f.index]]
-	f.lifetimeHours, f.maxRequests, f.issue = "", "", ""
+	f.lifetimeHours, f.maxRequests, f.issue = "", "", nil
 	if limits.LifetimeHours > 0 {
 		f.lifetimeHours = strconv.FormatInt(limits.LifetimeHours, 10)
 	}
@@ -63,12 +63,12 @@ func (v View) finishPublication() {
 		p.publication = nil
 		if p.form.open {
 			if err != nil {
-				p.form.issue = "无法共享文件：" + err.Error()
+				p.form.issue = err
 			} else {
 				v.nextShareFile()
 			}
 		} else if err != nil {
-			v.Report("无法共享文件", err.Error())
+			v.Report(locales.ShareUnableToShare(), locales.Error(err))
 		}
 	default:
 	}
@@ -81,7 +81,7 @@ func parseLifetimeHours(text string) (int64, error) {
 	}
 	hours, err := strconv.ParseInt(value, 10, 64)
 	if err != nil || hours <= 0 {
-		return 0, errors.New("有效期必须是正整数小时。")
+		return 0, errors.New(locales.ShareLifetimePositive())
 	}
 	return hours, (history.ShareLimits{LifetimeHours: hours}).Validate()
 }
@@ -93,7 +93,7 @@ func parseMaxRequests(text string) (uint64, error) {
 	}
 	requests, err := strconv.ParseUint(value, 10, 64)
 	if err != nil || requests == 0 {
-		return 0, errors.New("下载次数必须是正整数。")
+		return 0, errors.New(locales.ShareDownloadCountPositive())
 	}
 	return requests, nil
 }
@@ -101,7 +101,7 @@ func parseMaxRequests(text string) (uint64, error) {
 func shareLifetimePreview(hours int64) string {
 	days := hours / 24
 	if remainder := hours % 24; remainder != 0 {
-		return fmt.Sprintf("%d 天 %d 小时 =", days, remainder)
+		return locales.ShareLifetimePreviewHours(int(days), int(remainder))
 	}
-	return fmt.Sprintf("%d 天 =", days)
+	return locales.ShareLifetimePreviewDays(int(days))
 }

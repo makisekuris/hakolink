@@ -77,9 +77,7 @@ func Start(addresses []lan.Address, port uint16, store *history.Store) (*Server,
 	}
 	toCheck := make([]*sharedFile, 0, len(saved))
 	for _, row := range saved {
-		s.addDownload(row.Link.ID, row.File, row.Link, row.UsedRequests, SourceStatus{
-			Kind: SourceWaiting, Detail: "正在校验源文件，校验通过后将自动恢复共享。",
-		})
+		s.addDownload(row.Link.ID, row.File, row.Link, row.UsedRequests, waitingSource(ErrVerifyingSource))
 		toCheck = append(toCheck, s.byKey[row.Link.ID])
 	}
 	s.scheduleChecks(toCheck)

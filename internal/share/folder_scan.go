@@ -3,7 +3,6 @@ package share
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 )
@@ -39,7 +38,7 @@ type FolderScan struct {
 	Issues []FolderIssue
 }
 
-var errFolderExcluded = errors.New("已跳过 HakoLink 数据目录")
+var ErrFolderExcluded = errors.New("已跳过 HakoLink 数据目录")
 
 // ScanFolder reads metadata only. A root error stops the scan. Other errors
 // belong in the preview, where the owner can still choose readable siblings.
@@ -49,7 +48,7 @@ func ScanFolder(ctx context.Context, root string, opts FolderOptions) (FolderSca
 		return scan, err
 	}
 	if root == "" {
-		return scan, errors.New("请选择文件夹")
+		return scan, ErrFolderNotSelected
 	}
 	root, err := filepath.Abs(root)
 	if err != nil {
@@ -59,7 +58,7 @@ func ScanFolder(ctx context.Context, root string, opts FolderOptions) (FolderSca
 	if opts.ExcludeDir != "" {
 		excluded, err = os.Stat(opts.ExcludeDir)
 		if err != nil {
-			return scan, fmt.Errorf("无法检查 HakoLink 数据目录（%w）", err)
+			return scan, FolderScanError{Kind: ErrFolderExcludeCheck, Path: opts.ExcludeDir, Detail: err}
 		}
 	}
 
@@ -73,7 +72,7 @@ func ScanFolder(ctx context.Context, root string, opts FolderOptions) (FolderSca
 		}
 		if err != nil {
 			if path == root {
-				return fmt.Errorf("无法扫描文件夹（%w）", err)
+				return FolderScanError{Kind: ErrFolderScan, Path: root, Detail: err}
 			}
 			scan.Issues = append(scan.Issues, FolderIssue{Path: path, Err: err})
 			if entry != nil && entry.IsDir() {
@@ -84,7 +83,7 @@ func ScanFolder(ctx context.Context, root string, opts FolderOptions) (FolderSca
 
 		if path == root {
 			if folderScanLink(info) || !info.IsDir() {
-				return errors.New("请选择普通文件夹，无法导入符号链接或目录别名")
+				return ErrInvalidFolder
 			}
 			if excluded != nil {
 				under, err := folderScanUnder(root, excluded)
@@ -92,7 +91,7 @@ func ScanFolder(ctx context.Context, root string, opts FolderOptions) (FolderSca
 					return err
 				}
 				if under {
-					scan.Issues = append(scan.Issues, FolderIssue{Path: path, Err: errFolderExcluded})
+					scan.Issues = append(scan.Issues, FolderIssue{Path: path, Err: ErrFolderExcluded})
 					return filepath.SkipDir
 				}
 			}
@@ -105,7 +104,7 @@ func ScanFolder(ctx context.Context, root string, opts FolderOptions) (FolderSca
 				return filepath.SkipDir
 			}
 			if excluded != nil && os.SameFile(info, excluded) {
-				scan.Issues = append(scan.Issues, FolderIssue{Path: path, Err: errFolderExcluded})
+				scan.Issues = append(scan.Issues, FolderIssue{Path: path, Err: ErrFolderExcluded})
 				return filepath.SkipDir
 			}
 		} else if !skip && info.Mode().IsRegular() {
@@ -144,7 +143,7 @@ func folderScanUnder(path string, excluded os.FileInfo) (bool, error) {
 func checkFolderFile(file FolderFile) error {
 	rel, err := filepath.Rel(file.root, file.Path)
 	if err != nil || !filepath.IsLocal(rel) || rel == "." || !filepath.IsAbs(file.root) {
-		return errors.New("文件不在选中的目录内")
+		return ErrFolderOutside
 	}
 	for parent := filepath.Dir(file.Path); ; parent = filepath.Dir(parent) {
 		info, err := os.Lstat(parent)
@@ -152,13 +151,13 @@ func checkFolderFile(file FolderFile) error {
 			return err
 		}
 		if folderScanLink(info) || !info.IsDir() {
-			return fmt.Errorf("文件夹 %q 已被替换", parent)
+			return FolderScanError{Kind: ErrFolderParentChanged, Path: parent}
 		}
 		if parent == file.root {
 			break
 		}
 		if parent == filepath.Dir(parent) {
-			return errors.New("文件不在选中的目录内")
+			return ErrFolderOutside
 		}
 	}
 	current, err := os.Lstat(file.Path)
@@ -166,7 +165,7 @@ func checkFolderFile(file FolderFile) error {
 		return err
 	}
 	if folderScanLink(current) || !file.matches(current) {
-		return errors.New("文件已变更，请重新扫描")
+		return ErrFolderFileChanged
 	}
 	return nil
 }

@@ -6,6 +6,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"hakolink/internal/desktop/components"
+	"hakolink/internal/desktop/locales"
 	"hakolink/internal/share"
 )
 
@@ -13,25 +14,25 @@ func localMinute(deadline, now time.Time) string {
 	local := deadline.In(now.Location())
 	switch local.Format(time.DateOnly) {
 	case now.Format(time.DateOnly):
-		return "今天 " + local.Format("15:04")
+		return locales.ReceiveToday(locales.Minute(local))
 	case now.AddDate(0, 0, 1).Format(time.DateOnly):
-		return "明天 " + local.Format("15:04")
+		return locales.ReceiveTomorrow(locales.Minute(local))
 	default:
-		return local.Format("2006-01-02 15:04")
+		return locales.DateMinute(local)
 	}
 }
 
 func (v View) renewButton(c *ui.Context, number int, path string) {
 	server := v.Server()
 	name := sessionName(number)
-	button := ui.PopoverMenuButton(c, "续期", func(m *ui.Menu) {
+	button := ui.PopoverMenuButton(c, locales.ReceiveRenew(), func(m *ui.Menu) {
 		now := time.Now()
 		for _, choice := range []struct {
 			label    string
 			lifetime time.Duration
 		}{
-			{"10 分钟", share.ReceiveLinkLifetime}, {"30 分钟", 30 * time.Minute},
-			{"1 小时", time.Hour}, {"1 天", 24 * time.Hour}, {"不失效", 0},
+			{locales.ReceiveTenMinutes(), share.ReceiveLinkLifetime}, {locales.ReceiveThirtyMinutes(), 30 * time.Minute},
+			{locales.ReceiveOneHour(), time.Hour}, {locales.ReceiveOneDay(), 24 * time.Hour}, {locales.CommonNever(), 0},
 		} {
 			item := m.Item(choice.label)
 			var until string
@@ -39,7 +40,7 @@ func (v View) renewButton(c *ui.Context, number int, path string) {
 				until = localMinute(now.Add(choice.lifetime), now)
 				item.Trailing(until)
 			} else {
-				const hint = "需手动关闭"
+				hint := locales.ReceiveManualClose()
 				item.Subtitle(hint).Content(func(x ui.MenuItemContent) {
 					c := x.Context
 					ui.Row(c).AlignItems(ui.Baseline).Justify(ui.SpaceBetween).Gap(12).Children(func() {
@@ -50,18 +51,18 @@ func (v View) renewButton(c *ui.Context, number int, path string) {
 			}
 			if item.Chosen() {
 				if server == nil || server != v.Server() || !server.RenewReceive(path, choice.lifetime) {
-					v.Toast("会话状态已变更，请查看当前状态")
+					v.Toast(locales.ReceiveServiceChanged())
 					continue
 				}
 				v.focusAfterRenew = number
 				if choice.lifetime == 0 {
-					v.Toast(name + " 已续期，原链接不会自动失效")
+					v.Toast(locales.ReceiveRenewedNever(name))
 				} else {
-					v.Toast(name + " 已续期，" + until + " 到期")
+					v.Toast(locales.ReceiveRenewedUntil(name, until))
 				}
 			}
 		}
 	}, ui.PopoverMenuButtonOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd}).
-		Label("续期，" + name).Tooltip("为原接收链接选择有效期")
+		Label(locales.ReceiveRenewLabel(name)).Tooltip(locales.ReceiveRenewHint())
 	components.StyleButton(c, button, components.Outline, server == nil).Radius(components.TransferButtonRadius)
 }

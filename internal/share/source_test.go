@@ -135,11 +135,11 @@ func TestTemporarySourceErrorRecoversSameURL(t *testing.T) {
 	if err := os.Symlink(path, path); err != nil {
 		t.Skipf("cannot create a symlink: %v", err)
 	}
-	if got := CheckSource(f.File); got.Kind != SourceUnavailable || got.Detail == "" {
+	if got := CheckSource(f.File); got.Kind != SourceUnavailable || got.Err == nil {
 		t.Fatalf("temporary saved-file error = %+v", got)
 	}
 	s.CheckSources()
-	if row := s.Snapshot()[0]; row.Revoked || row.Source.Kind != SourceUnavailable || row.Source.Detail == "" {
+	if row := s.Snapshot()[0]; row.Revoked || row.Source.Kind != SourceUnavailable || row.Source.Err == nil {
 		t.Fatalf("temporarily unavailable share = %+v", row)
 	}
 	if s.Links(f.LinkPath) != nil {

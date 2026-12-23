@@ -6,6 +6,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"hakolink/internal/desktop/components"
+	"hakolink/internal/desktop/locales"
 	"hakolink/internal/history"
 	"hakolink/internal/share"
 )
@@ -60,18 +61,19 @@ func (v View) groupFailureDialog(c *ui.Context) {
 	if !b.open {
 		return
 	}
-	action := "关闭共享"
+	action := "close"
 	if b.enable {
-		action = "共享"
+		action = "share"
 	}
-	title := "部分文件无法" + action
+	title := locales.GroupPartialActionFailure(action)
 	if b.changed == 0 {
-		title = "无法" + action
+		title = locales.GroupActionFailure(action)
 	}
 	ui.Modal(c.Key("group-failures"), &b.open, func() {
 		components.DialogTitle(c, title)
 		ui.Text(c, b.group.Name).FontWeight(600).SingleLine().TruncateMiddle().Tooltip(b.group.Name)
-		ui.Textf(c, "%d 个文件已%s，%d 个失败。", b.changed, action, len(b.failures)).Role(ui.RoleStatus)
+		ui.Text(c, locales.GroupBatchResult(b.changed, action, len(b.failures))).Role(ui.RoleStatus).
+			MaxLines(2).TruncateMiddle()
 		var retry []history.Summary
 		components.DialogBody(c).MaxHeight(240).Children(func() {
 			for _, failure := range b.failures {
@@ -81,16 +83,16 @@ func (v View) groupFailureDialog(c *ui.Context) {
 				}
 				ui.Column(c.Key(f.Path)).Gap(3).Children(func() {
 					ui.Text(c, f.Name).SingleLine().TruncateMiddle().FontWeight(600).Tooltip(f.Path)
-					text := failure.Err.Error()
+					text := locales.Error(failure.Err)
 					ui.Text(c, text).FontSize(13).TextColor(c.Theme().Danger).MaxLines(3).
 						TruncateMiddle().Tooltip(text).Selectable()
 				})
 			}
 		})
 		components.DialogActions(c, func() {
-			components.Button(c, "关闭", components.Outline, false).AutoFocus().OnClick(func() { v.batch = groupBatch{} })
+			components.Button(c, locales.CommonClose(), components.Outline, false).AutoFocus().OnClick(func() { v.batch = groupBatch{} })
 			if len(retry) > 0 {
-				components.Button(c, "重试失败项", components.Primary, v.Server() == nil).OnClick(func() {
+				components.Button(c, locales.GroupRetryFailures(), components.Primary, v.Server() == nil).OnClick(func() {
 					v.startGroupSharing(c.Services().Invalidate, b.group, b.enable, retry)
 				})
 			}

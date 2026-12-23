@@ -1,14 +1,13 @@
 package history
 
 import (
-	"errors"
 	"maps"
 )
 
 // RemoveFiles removes selected shares and their history, keeping every group.
 func (s *Store) RemoveFiles(files []Summary) error {
 	if len(files) == 0 {
-		return errors.New("请选择要删除的文件")
+		return ErrNoFilesSelected
 	}
 	return s.removeSelection(files, nil)
 }
@@ -35,7 +34,7 @@ func (s *Store) removeSelection(files []Summary, group *Group) error {
 	}
 	if group != nil {
 		if current, ok := s.groups[group.ID]; !ok || current != *group {
-			return errors.New("分组已发生变化，请重新选择")
+			return ErrGroupChanged
 		}
 		for path, entry := range s.files {
 			if entry.Membership.GroupID == group.ID && removed[path] == nil {

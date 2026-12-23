@@ -16,6 +16,13 @@ const DefaultPort uint16 = 7355
 
 const maxDynamicPortAttempts = 8
 
+type PortConflictError struct{ Err error }
+
+func (e PortConflictError) Error() string {
+	return fmt.Sprintf("无法为所有监听地址分配同一端口：%v", e.Err)
+}
+func (e PortConflictError) Unwrap() error { return e.Err }
+
 type portListeners struct {
 	port      uint16
 	listeners []*net.TCPListener
@@ -51,7 +58,7 @@ func reservePort(candidates []lan.Address, preferred, previous uint16, listen li
 		}
 		lastConflict = err
 	}
-	return portListeners{}, fmt.Errorf("无法为所有监听地址分配同一端口：%w", lastConflict)
+	return portListeners{}, PortConflictError{lastConflict}
 }
 
 // The loopback socket reserves the port while the other interfaces bind. The

@@ -106,7 +106,7 @@ func TestSetGroupSharingTreatsWaitingSourceAsEnabled(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.mu.Lock()
-	s.files[link.ID].share.Source = SourceStatus{Kind: SourceWaiting, Detail: "drive"}
+	s.files[link.ID].share.Source = SourceStatus{Kind: SourceWaiting, Err: errors.New("drive")}
 	s.mu.Unlock()
 	before := summaryForPath(t, s, path)
 	results := s.SetGroupSharing(group.ID, true, []history.Summary{before})

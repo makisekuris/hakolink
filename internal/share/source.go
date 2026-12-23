@@ -24,11 +24,13 @@ const (
 )
 
 type SourceStatus struct {
-	Kind   SourceKind
-	Detail string // Local explanation for an unavailable or waiting source.
+	Kind SourceKind
+	Err  error // Cause of an unavailable or waiting source, for the owner only.
 }
 
-var errNotRegular = errors.New("不是普通文件")
+type NotRegularError struct{ Path string }
+
+func (e NotRegularError) Error() string { return fmt.Sprintf("%q 不是普通文件", e.Path) }
 
 // CheckSource compares the file currently reachable at the saved path with the
 // metadata recorded when it was shared. Older records may lack a file identity.
@@ -39,7 +41,7 @@ func CheckSource(saved history.File) SourceStatus {
 	}
 	current, err := sourceMetadata(file, info)
 	if err = errors.Join(err, file.Close()); err != nil {
-		return SourceStatus{Kind: SourceUnavailable, Detail: err.Error()}
+		return SourceStatus{Kind: SourceUnavailable, Err: err}
 	}
 	return compareSource(saved, current)
 }
@@ -55,13 +57,14 @@ func compareSource(saved, current history.File) SourceStatus {
 }
 
 func sourcePathError(err error) SourceStatus {
+	_, notRegular := errors.AsType[NotRegularError](err)
 	switch {
 	case errors.Is(err, os.ErrNotExist), errors.Is(err, syscall.ENOTDIR):
 		return SourceStatus{Kind: SourceMissing}
-	case errors.Is(err, errNotRegular):
+	case notRegular:
 		return SourceStatus{Kind: SourceReplaced}
 	default:
-		return SourceStatus{Kind: SourceUnavailable, Detail: err.Error()}
+		return SourceStatus{Kind: SourceUnavailable, Err: err}
 	}
 }
 
@@ -71,7 +74,7 @@ func openRegularSource(path string) (*os.File, os.FileInfo, error) {
 		return nil, nil, err
 	}
 	if !info.Mode().IsRegular() {
-		return nil, nil, fmt.Errorf("%q %w", path, errNotRegular)
+		return nil, nil, NotRegularError{Path: path}
 	}
 	file, err := openSourceFile(path)
 	if err != nil {
@@ -81,7 +84,7 @@ func openRegularSource(path string) (*os.File, os.FileInfo, error) {
 	// the selection metadata and the identity for subsequent os.SameFile calls.
 	info, err = file.Stat()
 	if err == nil && !info.Mode().IsRegular() {
-		err = fmt.Errorf("%q %w", path, errNotRegular)
+		err = NotRegularError{Path: path}
 	}
 	if err != nil {
 		return nil, nil, errors.Join(err, file.Close())
@@ -169,7 +172,7 @@ func (s *Server) checkSource(f *sharedFile) (bool, SourceKind) {
 	held, status := f.inspectContent()
 	if open && status.Kind == SourceUnavailable {
 		// A stale descriptor can stay unreadable even after a remount.
-		status = waitingSource(status.Detail)
+		status = waitingSource(status.Err)
 	}
 	if open && status.Kind == SourceOK {
 		path, current, err := openRegularSource(f.file.Name())
@@ -180,14 +183,14 @@ func (s *Server) checkSource(f *sharedFile) (bool, SourceKind) {
 				status = SourceStatus{Kind: SourceMissing}
 			}
 			if status.Kind == SourceMissing && f.volumeUnavailable() {
-				status = waitingSource("原文件所在的存储位置不可用。")
+				status = waitingSource(ErrStorageOffline)
 			}
 		default:
 			switch {
 			case !os.SameFile(held, current):
 				status = SourceStatus{Kind: SourceReplaced}
 				if f.volumeUnavailable() {
-					status = waitingSource("原文件所在的存储位置不可用。")
+					status = waitingSource(ErrStorageOffline)
 				}
 			case current.Size() != f.share.Size:
 				status = SourceStatus{Kind: SourceModified}
@@ -195,7 +198,7 @@ func (s *Server) checkSource(f *sharedFile) (bool, SourceKind) {
 				status = timestampChanged
 			}
 			if err := path.Close(); err != nil && status.Kind == SourceOK {
-				status = SourceStatus{Kind: SourceUnavailable, Detail: err.Error()}
+				status = SourceStatus{Kind: SourceUnavailable, Err: err}
 			}
 		}
 	}
@@ -231,7 +234,7 @@ func (s *Server) checkDownloadContent(f *sharedFile) bool {
 	return false
 }
 
-var timestampChanged = SourceStatus{Kind: SourceWaiting, Detail: "修改时间已变化，正在重新校验文件。"}
+var timestampChanged = waitingSource(ErrSourceTimeChanged)
 
 func (f *sharedFile) inspectContent() (os.FileInfo, SourceStatus) {
 	if f.contentChanged.Err() != nil {
@@ -239,7 +242,7 @@ func (f *sharedFile) inspectContent() (os.FileInfo, SourceStatus) {
 	}
 	held, err := f.file.Stat()
 	if err != nil {
-		return nil, SourceStatus{Kind: SourceUnavailable, Detail: err.Error()}
+		return nil, SourceStatus{Kind: SourceUnavailable, Err: err}
 	}
 	if held.Size() != f.share.Size {
 		return held, SourceStatus{Kind: SourceModified}

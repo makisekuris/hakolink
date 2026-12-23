@@ -2,15 +2,11 @@ package history
 
 import (
 	"crypto/rand"
-	"errors"
 	"fmt"
 	"maps"
 	"slices"
 	"strings"
 )
-
-// ErrGroupMemberChanged means the owner needs to select the current member again.
-var ErrGroupMemberChanged = errors.New("分组归属或文件版本已变更，请重新选择")
 
 // Membership identifies the one group that currently contains a file. EntryKey
 // is intentionally separate from the file's direct download link identity.
@@ -36,10 +32,10 @@ type Catalog struct {
 func normalizeGroupName(name string) (string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
-		return "", errors.New("分组名称不能为空")
+		return "", ErrEmptyGroupName
 	}
 	if strings.IndexByte(name, 0) >= 0 {
-		return "", errors.New("分组名称不能包含 NUL 字符")
+		return "", ErrGroupNameNUL
 	}
 	return name, nil
 }
@@ -154,15 +150,15 @@ func (s *Store) selectedFilesLocked(selection []Summary, target string) ([]*file
 	seen := make(map[string]struct{}, len(selection))
 	for _, row := range selection {
 		if row.File.Path == "" {
-			return nil, errors.New("选中的文件缺少路径")
+			return nil, ErrSelectionPath
 		}
 		if _, ok := seen[row.File.Path]; ok {
-			return nil, fmt.Errorf("文件 %q 被重复选择", row.File.Path)
+			return nil, SelectionDuplicateError{Path: row.File.Path}
 		}
 		seen[row.File.Path] = struct{}{}
 		entry := s.files[row.File.Path]
 		if entry == nil || !sameSelection(entry, row) {
-			return nil, fmt.Errorf("文件 %q 已发生变化，请重新选择", row.File.Path)
+			return nil, SelectionChangedError{Path: row.File.Path}
 		}
 		if entry.Membership.GroupID != target {
 			selected = append(selected, entry)
@@ -213,7 +209,7 @@ func (s *Store) newGroupLocked(name string) (Group, map[string]Group, error) {
 		return Group{}, nil, err
 	}
 	if s.groupNameExistsLocked(name, "") {
-		return Group{}, nil, fmt.Errorf("分组名称 %q 已存在", name)
+		return Group{}, nil, GroupNameExistsError{Name: name}
 	}
 	keys := make(map[string]struct{}, len(s.groups))
 	for _, group := range s.groups {
@@ -251,7 +247,7 @@ func (s *Store) MoveFiles(selection []Summary, target string) error {
 	defer s.mu.Unlock()
 	if target != "" {
 		if _, ok := s.groups[target]; !ok {
-			return fmt.Errorf("找不到分组 %q", target)
+			return GroupNotFoundError{ID: target}
 		}
 	}
 	selected, err := s.selectedFilesLocked(selection, target)
@@ -271,10 +267,10 @@ func (s *Store) RenameGroup(id, name string) error {
 	defer s.mu.Unlock()
 	group, ok := s.groups[id]
 	if !ok {
-		return fmt.Errorf("找不到分组 %q", id)
+		return GroupNotFoundError{ID: id}
 	}
 	if s.groupNameExistsLocked(name, id) {
-		return fmt.Errorf("分组名称 %q 已存在", name)
+		return GroupNameExistsError{Name: name}
 	}
 	if group.Name == name {
 		return nil
@@ -290,7 +286,7 @@ func (s *Store) DissolveGroup(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, ok := s.groups[id]; !ok {
-		return fmt.Errorf("找不到分组 %q", id)
+		return GroupNotFoundError{ID: id}
 	}
 	groups := maps.Clone(s.groups)
 	delete(groups, id)

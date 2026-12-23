@@ -8,4 +8,6 @@ HakoLink is a file-sharing tool for local networks, built with Go and MyGo. From
 
 </div>
 
+## Desktop translations
 
+Edit the [English, Simplified Chinese and Japanese catalogs](internal/desktop/locales), then run `make i18n` and `make i18n-check`. Include the generated Go file with catalog changes so ordinary builds and tests work without the MyGo CLI.

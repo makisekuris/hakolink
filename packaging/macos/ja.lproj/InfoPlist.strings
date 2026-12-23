@@ -1,0 +1,2 @@
+"NSLocalNetworkUsageDescription" = "ローカルネットワーク上の端末から、共有ファイルのダウンロードと受信リンク経由のアップロードを許可します。";
+"NSDownloadsFolderUsageDescription" = "受信リンクから送られたファイルをダウンロードフォルダに保存します。";

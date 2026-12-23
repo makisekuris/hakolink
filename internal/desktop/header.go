@@ -1,12 +1,13 @@
 package desktop
 
 import (
-	"fmt"
+	"strconv"
 
 	"github.com/egoist/mygo/ui"
 
 	"hakolink/internal/buildinfo"
 	"hakolink/internal/desktop/components"
+	"hakolink/internal/desktop/locales"
 )
 
 var settingsGear = ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" fill="none"
@@ -35,18 +36,18 @@ func headerBrand(c *ui.Context) ui.Element {
 
 func (a *application) windowHeader(c *ui.Context) ui.Element {
 	t := c.Theme()
-	state := "网络服务未启动"
+	state := locales.HeaderStopped()
 	var networkNote string
 	if a.server != nil {
-		state = fmt.Sprintf("Listen on: %d", a.server.Port())
+		state = locales.HeaderPort(strconv.Itoa(int(a.server.Port())))
 		addresses := a.server.Addresses()
 		if len(addresses) == 1 && addresses[0].Prefix.Addr().IsLoopback() {
-			networkNote = "(仅本机)"
+			networkNote = locales.HeaderLocal()
 		} else if a.networkIssue != nil {
-			networkNote = "(部分网络不可用)"
+			networkNote = locales.HeaderNetworkIssue()
 		}
 	} else if a.startErr != nil {
-		state = "启动失败"
+		state = locales.HeaderFailed()
 	}
 
 	// Native controls may occupy either side. Starting below them keeps
@@ -56,20 +57,21 @@ func (a *application) windowHeader(c *ui.Context) ui.Element {
 	ui.Column(c).Shrink(0).Padding(top, windowMargin, 0).Gap(18).DragWindow().Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
 			logo = headerBrand(c)
-			ui.Text(c, "v"+buildinfo.Version()).SingleLine().FontSize(13).TextColor(t.TextMuted)
+			version := "v" + buildinfo.Version()
+			ui.Text(c, version).SingleLine().FontSize(13).TextColor(t.TextMuted).Tooltip(version)
 			if a.release.update.Version != "" {
 				a.releaseBadge(c, true)
 			}
 			ui.Row(c).MarginStart(ui.Auto).AlignItems(ui.Center).Gap(10).Children(func() {
-				ui.Text(c, state).SingleLine().FontSize(13).TextColor(t.TextMuted).Role(ui.RoleStatus)
+				ui.Text(c, state).Shrink(0).SingleLine().FontSize(13).TextColor(t.TextMuted).Role(ui.RoleStatus)
 				if networkNote != "" {
-					ui.Text(c, networkNote).SingleLine().FontSize(13).TextColor(t.TextMuted)
+					ui.Text(c, networkNote).SingleLine().Tooltip(networkNote).FontSize(13).TextColor(t.TextMuted)
 				}
-				if a.startErr != nil && components.Button(c, "重试", components.Outline, false).Clicked() {
+				if a.startErr != nil && components.Button(c, locales.CommonRetry(), components.Outline, false).Clicked() {
 					a.start(c.Services().Invalidate)
 				}
 				components.ButtonBase(c.Key("settings-button"), components.Outline, a.settings.Choosing).Size(36, 36).Radius(18).
-					Label("设置").Tooltip("设置").OnClick(a.settings.Show).
+					Label(locales.SettingsTitle()).Tooltip(locales.SettingsTitle()).OnClick(a.settings.Show).
 					Children(func() { ui.Icon(c, settingsGear).Size(20, 20) })
 			})
 		})

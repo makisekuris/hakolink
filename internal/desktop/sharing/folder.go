@@ -2,7 +2,6 @@ package sharing
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"hakolink/internal/desktop/locales"
 	"hakolink/internal/history"
 	"hakolink/internal/share"
 )
@@ -50,7 +50,7 @@ type folderImport struct {
 	counts   folderCounts
 	excluded map[string]bool
 	issues   []share.FolderIssue
-	issue    string
+	issue    error
 	details  bool
 	list     ui.ListState
 	receipt  *share.FolderResult
@@ -59,7 +59,7 @@ type folderImport struct {
 func (v View) startFolder(root string, target history.Group, remaining []string, invalidate func()) {
 	name := strings.TrimSpace(filepath.Base(root))
 	if name == "" || name == "." || name == string(filepath.Separator) {
-		name = "导入文件"
+		name = locales.FolderImportedFiles()
 	}
 	names := make(map[string]bool, len(v.groups))
 	for _, g := range v.groups {
@@ -101,7 +101,7 @@ func (d *folderImport) rescan() {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	result := make(chan scanResult, 1)
-	d.scan, d.cancel, d.issue = result, cancel, ""
+	d.scan, d.cancel, d.issue = result, cancel, nil
 	root, options, invalidate := d.root, d.options, d.invalidate
 	go func() {
 		scan, err := share.ScanFolder(ctx, root, options)
@@ -120,7 +120,7 @@ func (v View) finishFolderWork() {
 		d.cancel()
 		d.scan, d.cancel = nil, nil
 		if scan.err != nil {
-			d.issue = scan.err.Error()
+			d.issue = scan.err
 			d.rows, d.issues = nil, nil
 			d.counts = folderCounts{}
 			return
@@ -129,12 +129,8 @@ func (v View) finishFolderWork() {
 	case result := <-d.commit:
 		d.cancel()
 		d.commit, d.cancel, d.stopping = nil, nil, false
-		if errors.Is(result.err, context.Canceled) {
-			d.issue = "已取消导入，未保存任何更改。"
-			return
-		}
 		if result.err != nil {
-			d.issue = result.err.Error()
+			d.issue = result.err
 			return
 		}
 		if result.Group.ID != "" {
@@ -159,7 +155,7 @@ func (d *folderImport) preview(scan share.FolderScan, saved map[string]*history.
 	for _, file := range scan.Files {
 		old := saved[file.Path]
 		if old != nil && !old.File.MatchesSizeAndTime(history.File{Size: file.Info.Size(), ModifiedAt: file.Info.ModTime()}) {
-			d.issues = append(d.issues, share.FolderIssue{Path: file.Path, Err: errors.New("版本已变更，请单独添加共享并确认")})
+			d.issues = append(d.issues, share.FolderIssue{Path: file.Path, Err: share.ErrFileVersionChanged})
 			continue
 		}
 		d.rows = append(d.rows, folderRow{
@@ -183,7 +179,7 @@ func (d *folderImport) changeTarget(target history.Group) {
 	if target == d.target {
 		return
 	}
-	d.target, d.issue = target, ""
+	d.target, d.issue = target, nil
 	// Permission to move a member is specific to its destination.
 	for i, row := range d.rows {
 		if row.inGroup() {
@@ -207,7 +203,7 @@ func (d *folderImport) submit(server *share.Server, limits history.ShareLimits) 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan importResult, 1)
 	progress := new(atomic.Int64)
-	d.commit, d.cancel, d.progress, d.issue = done, cancel, progress, ""
+	d.commit, d.cancel, d.progress, d.issue = done, cancel, progress, nil
 	invalidate := d.invalidate
 	go func() {
 		last := time.Now()

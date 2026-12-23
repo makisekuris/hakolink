@@ -1,13 +1,14 @@
 package receive
 
 import (
-	"fmt"
 	"path/filepath"
+	"strconv"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"hakolink/internal/desktop/components"
+	"hakolink/internal/desktop/locales"
 	"hakolink/internal/share"
 	"hakolink/internal/transferfmt"
 )
@@ -24,7 +25,7 @@ func (v View) fileRow(c *ui.Context, file share.ReceivedFile, accepting bool) {
 	root.Children(func() {
 		ui.Row(c).Wrap().AlignItems(ui.Center).GapX(8).GapY(3).Children(func() {
 			trigger := ui.ButtonBase(c).Role(ui.RoleDisclosure).Label(file.Name).
-				Description("文件详情").Expanded(*expanded).Tooltip(file.Name).
+				Description(locales.ReceiveFileDetails()).Expanded(*expanded).Tooltip(file.Name).
 				Grow(1).Basis(0).MinWidth(98).Padding(0).Cursor(ui.CursorPointer)
 			trigger.Row().AlignItems(ui.Center).Gap(7).Children(func() {
 				icon := chevronRight
@@ -34,7 +35,7 @@ func (v View) fileRow(c *ui.Context, file share.ReceivedFile, accepting bool) {
 				ui.Icon(c, icon).Size(15, 15).Shrink(0).TextColor(t.TextMuted).AccessHidden(true)
 				ui.Text(c, file.Name).Grow(1).MinWidth(0).FontSize(13).FontWeight(600).SingleLine()
 				if file.Status == share.ReceiveActive && !accepting {
-					ui.Text(c, "仍在接收").FontSize(12).TextColor(t.TextMuted).Shrink(0).SingleLine()
+					ui.Text(c, locales.ReceiveActive()).FontSize(12).TextColor(t.TextMuted).Shrink(0).SingleLine()
 				}
 			})
 			trigger.OnClick(func() { *expanded = !*expanded })
@@ -42,21 +43,21 @@ func (v View) fileRow(c *ui.Context, file share.ReceivedFile, accepting bool) {
 			case share.ReceiveActive:
 				v.fileMeter(c, file)
 			case share.ReceiveSaved:
-				ui.Text(c, "已保存").Role(ui.RoleStatus).FontSize(12).TextColor(t.TextMuted)
+				ui.Text(c, locales.ReceiveSaved()).Role(ui.RoleStatus).FontSize(12).TextColor(t.TextMuted)
 			case share.ReceiveFailed:
-				ui.Text(c, "接收失败").Role(ui.RoleStatus).FontSize(12).TextColor(t.Danger)
+				ui.Text(c, locales.ReceiveFailed()).Role(ui.RoleStatus).FontSize(12).TextColor(t.Danger)
 			}
 		})
 		if *expanded {
 			ui.Row(c).Wrap().AlignItems(ui.Baseline).GapX(12).GapY(3).MarginStart(22).
 				FontSize(12).TextColor(t.TextMuted).FontFeatures("tnum").Children(func() {
-				ui.Text(c, "发送方 "+file.IP).Selectable()
-				ui.Text(c, "开始于 "+transferfmt.LocalDateTime(file.StartedAt))
+				ui.Text(c, locales.ReceiveSender(file.IP)).Selectable()
+				ui.Text(c, locales.ReceiveStarted(locales.LocalDateTime(file.StartedAt)))
 				switch file.Status {
 				case share.ReceiveSaved:
 					filePathLink(c, filepath.Join(file.Directory, file.SavedName))
 				case share.ReceiveFailed:
-					ui.Text(c, file.Error).TextColor(t.Danger).Selectable()
+					ui.Text(c, locales.Error(file.Err)).TextColor(t.Danger).Selectable()
 				}
 			})
 		}
@@ -68,17 +69,17 @@ func (v View) fileMeter(c *ui.Context, file share.ReceivedFile) {
 	fraction := -1.0
 	amount := transferfmt.ByteSize(uint64(file.Bytes))
 	percentage := ""
-	detail := "已接收 " + amount
+	detail := locales.ReceiveReceived(amount)
 	if file.Total >= 0 {
 		var percent int
 		fraction, percent = transferfmt.Progress(uint64(file.Bytes), uint64(file.Total))
 		amount += " / " + transferfmt.ByteSize(uint64(file.Total))
-		percentage = fmt.Sprintf("%d%%", percent)
-		detail = amount + "  " + percentage
+		percentage = locales.ReceivePercent(strconv.Itoa(percent))
+		detail = locales.ReceiveProgressDetail(amount, percentage)
 	}
 	ui.Row(c).Wrap().AlignItems(ui.Center).GapX(7).GapY(2).FontSize(12).
 		TextColor(t.TextMuted).FontFeatures("tnum").Children(func() {
-		bar := ui.Progress(c, fraction).Width(64).Height(4).Label(file.Name + " 的接收进度").Description(detail)
+		bar := ui.Progress(c, fraction).Width(64).Height(4).Label(locales.ReceiveProgress(file.Name)).Description(detail)
 		if fraction < 0 && c.Preferences().ReduceMotion {
 			// MyGo's indeterminate bar otherwise moves under Reduce Motion.
 			bar.Draw(func(p *ui.Painter, r ui.Rect) {
@@ -92,9 +93,9 @@ func (v View) fileMeter(c *ui.Context, file share.ReceivedFile) {
 		}
 		ui.Text(c, amount).SingleLine()
 		if rate, ok := v.rates.value(file.ID); ok {
-			ui.Row(c).AlignItems(ui.Baseline).Gap(3).Tooltip("接收速度（最近 3 秒）").Children(func() {
+			ui.Row(c).AlignItems(ui.Baseline).Gap(3).Tooltip(locales.ReceiveSpeed()).Children(func() {
 				ui.Text(c, "↓").AccessHidden(true)
-				ui.Text(c, transferfmt.Bytes(rate)+"/s").TextColor(t.Text).SingleLine()
+				ui.Text(c, locales.ReceiveRate(transferfmt.Bytes(rate))).TextColor(t.Text).SingleLine()
 			})
 		}
 	})
@@ -102,8 +103,8 @@ func (v View) fileMeter(c *ui.Context, file share.ReceivedFile) {
 
 func filePathLink(c *ui.Context, path string) {
 	button := ui.ButtonBase(c.Key("reveal-path")).Role(ui.RoleLink).
-		MinWidth(0).AlignSelf(ui.Start).Label("打开文件位置").
-		Description(path).Tooltip("打开文件位置").Cursor(ui.CursorPointer)
+		MinWidth(0).AlignSelf(ui.Start).Label(locales.ReceiveOpenFileLocation()).
+		Description(path).Tooltip(locales.ReceiveOpenFileLocation()).Cursor(ui.CursorPointer)
 	button.Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Gap(5).Children(func() {
 			text := ui.Text(c, path).FontSize(12).TextColor(c.Theme().TextMuted).

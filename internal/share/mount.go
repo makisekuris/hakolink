@@ -40,10 +40,10 @@ func (s *Server) VolumeChanged(event VolumeEvent) {
 		}
 		f.pendingVolume = &event
 		if !event.Mounted {
-			s.applySource(f, waitingSource("存储卷已断开。"))
+			s.applySource(f, waitingSource(ErrVolumeDetached))
 			continue
 		}
-		s.applySource(f, waitingSource("存储卷已接入，正在校验源文件。"))
+		s.applySource(f, waitingSource(ErrVolumeAttached))
 		if f.refs == 1 {
 			ready = append(ready, f)
 		}

@@ -3,6 +3,7 @@ package sharing
 import (
 	"github.com/egoist/mygo/ui"
 
+	"hakolink/internal/desktop/locales"
 	"hakolink/internal/history"
 	"hakolink/internal/share"
 )
@@ -133,21 +134,21 @@ func (s *archiveSources) checking(file history.File) bool {
 func SourceReason(status share.SourceStatus) string {
 	switch status.Kind {
 	case share.SourceWaiting:
-		if status.Detail != "" {
-			return status.Detail
+		if status.Err != nil {
+			return locales.SourceResume(locales.Error(status.Err))
 		}
-		return "正在等待源文件恢复。"
+		return locales.ShareWaitingSource()
 	case share.SourceMissing:
-		return "原路径下找不到文件，文件可能已移动或删除。"
+		return locales.ShareSourceMissing()
 	case share.SourceReplaced:
-		return "原路径指向的文件已被替换。"
+		return locales.ShareSourceReplaced()
 	case share.SourceModified:
-		return "文件已修改，与上次共享的版本不同。"
+		return locales.ShareSourceChanged()
 	case share.SourceUnavailable:
-		if status.Detail != "" {
-			return "暂时无法读取源文件。\n" + status.Detail
+		if status.Err != nil {
+			return locales.ShareSourceUnavailable() + "\n" + locales.Error(status.Err)
 		}
-		return "暂时无法读取源文件。"
+		return locales.ShareSourceUnavailable()
 	default:
 		return ""
 	}
@@ -156,5 +157,5 @@ func SourceReason(status share.SourceStatus) string {
 // SourceProblem returns the title and detail used by the desktop's source
 // problem dialog for a saved file.
 func SourceProblem(file history.File, reason string) (title, detail string) {
-	return "源文件问题", reason + "\n\n" + file.Path
+	return locales.ShareSourceProblem(), reason + "\n\n" + file.Path
 }

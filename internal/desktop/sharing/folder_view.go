@@ -1,13 +1,15 @@
 package sharing
 
 import (
-	"fmt"
+	"context"
+	"errors"
 	"path/filepath"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
 
 	"hakolink/internal/desktop/components"
+	"hakolink/internal/desktop/locales"
 	"hakolink/internal/history"
 	"hakolink/internal/share"
 	"hakolink/internal/transferfmt"
@@ -65,11 +67,11 @@ func (v View) folderDialog(c *ui.Context, files []share.Share) {
 	if d == nil {
 		return
 	}
-	title := "从文件夹导入"
+	title := locales.FolderImport()
 	if d.receipt != nil {
-		title = "导入结果"
+		title = locales.FolderImportResult()
 	} else if d.details {
-		title = "文件清单"
+		title = locales.FolderFileList()
 	}
 	ui.Modal(c.Key("folder-import"), &d.open, func() {
 		components.DialogTitle(c, title)
@@ -78,7 +80,8 @@ func (v View) folderDialog(c *ui.Context, files []share.Share) {
 			ui.Text(c, filepath.Base(d.root)).SingleLine().TruncateMiddle().FontWeight(600).
 				Grow(1).MinWidth(0).Tooltip(d.root)
 			if d.receipt == nil && d.scan == nil {
-				ui.Textf(c, "%d 个文件", len(d.rows)).TextColor(c.Theme().TextMuted).FontSize(13)
+				ui.Text(c, locales.FolderFileCount(len(d.rows))).TextColor(c.Theme().TextMuted).FontSize(13).
+					SingleLine().Shrink(0)
 			}
 		})
 		switch {
@@ -111,50 +114,55 @@ func (v View) folderConfig(c *ui.Context, d *folderImport, files []share.Share) 
 	var limits history.ShareLimits
 	valid := true
 	components.DialogBody(c.Key("folder-settings")).Children(func() {
-		ui.Text(c, "只导入本次选中的文件，子文件夹中的文件会平铺到同一分组。").
+		ui.Text(c, locales.FolderDescription()).MaxLines(2).TruncateMiddle().
 			FontSize(13).TextColor(t.TextMuted)
-		ui.Row(c).Gap(20).Children(func() {
-			ui.Checkbox(c, &d.options.Recursive, "包含子文件夹").OnChange(d.rescan)
-			ui.Checkbox(c, &d.options.IncludeHidden, "包含隐藏文件").OnChange(d.rescan)
+		ui.Row(c).Wrap().GapX(20).GapY(6).Children(func() {
+			ui.Checkbox(c, &d.options.Recursive, locales.FolderIncludeSubfolders()).OnChange(d.rescan)
+			ui.Checkbox(c, &d.options.IncludeHidden, locales.FolderIncludeHidden()).OnChange(d.rescan)
 		})
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "目标分组").FontWeight(600)
+			ui.Text(c, locales.FolderTargetGroup()).FontWeight(600).Shrink(0)
 			v.folderTarget(c, d)
 			if d.target.ID == "" {
-				ui.TextInput(c.Key("new-name"), &d.name).Height(34).Label("分组名称").Placeholder("分组名称").
-					Grow(1).Basis(0).MinWidth(0).OnChange(func() { d.issue = "" })
+				ui.TextInput(c.Key("new-name"), &d.name).Height(34).Label(locales.GroupName()).Placeholder(locales.GroupName()).
+					Grow(1).Basis(0).MinWidth(0).OnChange(func() { d.issue = nil })
 			}
 		})
 		if d.scan != nil {
-			ui.Text(c, "正在扫描文件夹…").Role(ui.RoleStatus).FontSize(13).TextColor(t.TextMuted)
+			ui.Text(c, locales.FolderScanning()).Role(ui.RoleStatus).FontSize(13).TextColor(t.TextMuted)
 			return
 		}
 		if n.newChosen > 0 {
-			limits, valid = shareLimitFields(c, &d.lifetimeHours, &d.maxRequests, "仅对每个新文件生效。", false)
+			limits, valid = shareLimitFields(c, &d.lifetimeHours, &d.maxRequests, locales.FolderNewFileLimits(), false)
 		}
 		ui.Column(c).Gap(3).Children(func() {
 			if len(d.rows) == 0 {
-				ui.Text(c, "没有可导入的文件").FontSize(13).TextColor(t.TextMuted)
+				ui.Text(c, locales.FolderNoFiles()).FontSize(13).TextColor(t.TextMuted)
 			} else {
-				text := fmt.Sprintf("新文件 %d · 未分组 %d · 其他分组 %d", n.fresh, n.ungrouped, n.other)
+				text := locales.FolderSummary(n.fresh, n.ungrouped, n.other)
 				if n.duplicate > 0 {
-					text += fmt.Sprintf(" · 本组已有 %d", n.duplicate)
+					text += locales.FolderExistingSummary(n.duplicate)
 				}
-				ui.Text(c, text).FontSize(13).TextColor(t.TextMuted)
+				ui.Text(c, text).FontSize(13).TextColor(t.TextMuted).SingleLine().TruncateMiddle().Tooltip(text)
 			}
 			if len(d.issues) > 0 {
-				ui.Textf(c, "已跳过 %d 个文件或目录，原因见清单", len(d.issues)).FontSize(13).TextColor(t.Danger)
+				ui.Text(c, locales.FolderSkippedSummary(len(d.issues))).FontSize(13).TextColor(t.Danger).
+					SingleLine().TruncateMiddle()
 			}
 		})
 		if n.ungrouped+n.other > 0 {
-			ui.Text(c, "已有文件保留共享状态和限制。其他分组的文件需手动勾选才会移入。").
+			ui.Text(c, locales.FolderExistingNotice()).MaxLines(2).TruncateMiddle().
 				FontSize(13).TextColor(t.TextMuted)
 		}
-		if d.issue != "" {
+		if d.issue != nil {
+			issue := locales.Error(d.issue)
+			if errors.Is(d.issue, context.Canceled) {
+				issue = locales.FolderImportCanceled()
+			}
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, d.issue).Role(ui.RoleAlert).FontSize(13).TextColor(t.Danger).MaxLines(3).
-					TruncateMiddle().Tooltip(d.issue).Grow(1).MinWidth(0)
-				components.Button(c, "重新扫描", components.Outline, false).OnClick(d.rescan)
+				ui.Text(c, issue).Role(ui.RoleAlert).FontSize(13).TextColor(t.Danger).MaxLines(3).
+					TruncateMiddle().Tooltip(issue).Grow(1).MinWidth(0)
+				components.Button(c, locales.FolderRescan(), components.Outline, false).OnClick(d.rescan)
 			})
 		}
 	})
@@ -169,31 +177,32 @@ func (v View) folderConfig(c *ui.Context, d *folderImport, files []share.Share) 
 	}
 	components.DialogActions(c, func() {
 		if d.scan == nil {
-			components.Button(c, "查看清单", components.Outline, len(d.rows)+len(d.issues) == 0).OnClick(func() {
+			components.Button(c, locales.FolderViewList(), components.Outline, len(d.rows)+len(d.issues) == 0).OnClick(func() {
 				d.details = true
 			})
 			folderSelectionCount(c, n)
 		}
-		components.Button(c, "取消", components.Outline, false).OnClick(v.closeFolder)
+		components.Button(c, locales.CommonCancel(), components.Outline, false).OnClick(v.closeFolder)
 		disabled := d.scan != nil || !valid || n.chosen == 0 || (d.target.ID == "" && strings.TrimSpace(d.name) == "")
-		components.Button(c, "确认导入", components.Primary, disabled).OnClick(func() {
+		components.Button(c, locales.FolderConfirmImport(), components.Primary, disabled).OnClick(func() {
 			d.submit(v.Server(), limits)
 		})
 	})
 }
 
 func folderSelectionCount(c *ui.Context, n folderCounts) {
-	ui.Textf(c, "已选 %d 个 · %s", n.chosen, transferfmt.ByteSize(n.bytes)).FontSize(13).TextColor(c.Theme().TextMuted).
-		Grow(1).AlignSelf(ui.Center).FontFeatures("tnum")
+	text := locales.FolderSelectionCount(n.chosen, transferfmt.ByteSize(n.bytes))
+	ui.Text(c, text).FontSize(13).TextColor(c.Theme().TextMuted).SingleLine().TruncateMiddle().
+		Tooltip(text).Grow(1).AlignSelf(ui.Center).FontFeatures("tnum").MinWidth(0)
 }
 
 func (v View) folderTarget(c *ui.Context, d *folderImport) {
-	label := "新建分组"
+	label := locales.GroupNew()
 	if d.target.ID != "" {
 		label = d.target.Name
 	}
 	button := components.ButtonBase(c.Key("target"), components.Outline, len(v.groups) == 0).
-		Label("目标分组").Tooltip(label).Padding(5, 10).Gap(10).Height(34)
+		Label(locales.FolderTargetGroup()).Tooltip(label).Padding(5, 10).Gap(10).Height(34)
 	if d.target.ID != "" {
 		button.Grow(1).Basis(0).MinWidth(0).Justify(ui.SpaceBetween)
 	}
@@ -201,7 +210,7 @@ func (v View) folderTarget(c *ui.Context, d *folderImport) {
 		ui.Text(c, label).SingleLine().TruncateMiddle().Shrink(1)
 		ui.Icon(c, groupChevron).Size(14, 14).Rotate(90).AccessHidden(true)
 	}).PopoverMenuButton(func(m *ui.Menu) {
-		if m.Item("新建分组").Radio(d.target.ID == "").Chosen() {
+		if m.Item(locales.GroupNew()).Radio(d.target.ID == "").Chosen() {
 			d.changeTarget(history.Group{})
 		}
 		m.Separator()
@@ -221,9 +230,9 @@ func (d *folderImport) stopImport() {
 func (d *folderImport) showProgress(c *ui.Context) {
 	n := d.counts
 	done := d.progress.Load()
-	ui.Textf(c, "正在校验文件 %d / %d", done, n.chosen).Role(ui.RoleStatus)
-	ui.Progress(c, float64(done)/float64(n.chosen)).Label("导入进度").Height(5)
+	ui.Text(c, locales.FolderVerifying(int(done), n.chosen)).Role(ui.RoleStatus).SingleLine().TruncateMiddle()
+	ui.Progress(c, float64(done)/float64(n.chosen)).Label(locales.FolderImportProgress()).Height(5)
 	components.DialogActions(c, func() {
-		components.Button(c, "取消导入", components.Outline, d.stopping).OnClick(d.stopImport)
+		components.Button(c, locales.FolderCancelImport(), components.Outline, d.stopping).OnClick(d.stopImport)
 	})
 }
