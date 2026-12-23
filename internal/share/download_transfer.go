@@ -37,6 +37,9 @@ func (s *Server) beginDownload(f *sharedFile, t *Transfer, userAgent string, gro
 	defer s.historyMu.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.closed {
+		return downloadClosed
+	}
 	limits := f.share.Limits
 	if (group != nil || limits != (history.ShareLimits{})) && !s.downloadOpen(f, time.Now()) {
 		return downloadClosed
@@ -67,6 +70,7 @@ func (s *Server) beginDownload(f *sharedFile, t *Transfer, userAgent string, gro
 			return downloadUnavailable
 		}
 		t.DownloadID = id
+		t.eventID = s.watch.start(TransferEvent{Name: f.share.Name, IP: t.IP, Total: int64(t.TotalBytes)})
 		f.active = append(f.active, t)
 	}
 	if limits.MaxRequests > 1 {
@@ -82,6 +86,9 @@ func (s *Server) recordSent(f *sharedFile, t *Transfer, n int) {
 	s.mu.Lock()
 	f.share.BytesSent += uint64(n)
 	t.BytesSent += uint64(n)
+	if t.eventID != 0 {
+		s.watch.active[t.eventID].Bytes = t.BytesSent
+	}
 	s.mu.Unlock()
 }
 
@@ -119,6 +126,13 @@ func (s *Server) finishDownload(f *sharedFile, t *Transfer, userAgent string, co
 	s.historyMu.Unlock()
 
 	s.mu.Lock()
+	if t.eventID != 0 {
+		var failure string
+		if attempt.Status != history.Completed {
+			failure = string(attempt.Status)
+		}
+		s.watch.finish(t.eventID, "", failure)
+	}
 	index := slices.Index(f.active, t)
 	f.active = slices.Delete(f.active, index, index+1)
 	if attempt.Status == history.Completed {

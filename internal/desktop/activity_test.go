@@ -10,7 +10,7 @@ import (
 
 	"hakolink/internal/desktop/components"
 	"hakolink/internal/desktop/settings"
-	"hakolink/internal/desktop/sharing"
+	"hakolink/internal/downloadview"
 	"hakolink/internal/history"
 	"hakolink/internal/share"
 )
@@ -28,7 +28,7 @@ func TestTransferTabsCountLiveWorkAcrossRevocation(t *testing.T) {
 			{Status: share.ReceiveSaved}, {Status: share.ReceiveActive}, {Status: share.ReceiveFailed},
 		}},
 	}
-	tabs := transferTabStates(sharing.FilesByPath(saved, live), inbox)
+	tabs := transferTabStates(downloadview.FilesByPath(saved, live), inbox)
 	if tabs[0].description != "1 个文件可下载，3 个连接正在下载" || tabs[1].status != "正在接收 1 个文件" ||
 		tabs[0].level != activityTransferring || tabs[1].level != activityTransferring {
 		t.Fatalf("republished file and closed receive link: %+v", tabs)
@@ -36,14 +36,14 @@ func TestTransferTabsCountLiveWorkAcrossRevocation(t *testing.T) {
 
 	live[0].Active, live[1].Active = nil, nil
 	inbox[1].Files[1].Status, inbox[1].Status = share.ReceiveSaved, share.ReceiveOpen
-	tabs = transferTabStates(sharing.FilesByPath(saved, live), inbox)
+	tabs = transferTabStates(downloadview.FilesByPath(saved, live), inbox)
 	if tabs[0].status != "1 个文件可下载" || tabs[1].status != "2 个链接等待上传" ||
 		tabs[0].level != activityReady || tabs[1].level != activityReady {
 		t.Fatalf("links ready after transfer: %+v", tabs)
 	}
 
 	inbox[0].Status, inbox[1].Status = share.ReceiveExpired, share.ReceiveRevoked
-	tabs = transferTabStates(sharing.FilesByPath(saved, nil), inbox)
+	tabs = transferTabStates(downloadview.FilesByPath(saved, nil), inbox)
 	if tabs[0].level != activityIdle || tabs[1].level != activityIdle {
 		t.Fatalf("archived files should be idle: %+v", tabs)
 	}

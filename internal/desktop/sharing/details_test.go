@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"hakolink/internal/desktop/components"
+	"hakolink/internal/downloadview"
 	"hakolink/internal/history"
 	"hakolink/internal/share"
 )
@@ -119,7 +120,7 @@ func TestSamePathSharesAndLiveResume(t *testing.T) {
 	draining := share.Share{ID: "old", File: meta, Revoked: true, BytesSent: 2500, Active: []share.Transfer{live}}
 	saved := []history.Summary{{File: meta, Completed: 2, BytesSent: 9000}}
 	for _, input := range [][]share.Share{{current, draining}, {draining, current}} {
-		files := FilesByPath(saved, input)
+		files := downloadview.FilesByPath(saved, input)
 		if len(files) != 1 || files[0].ID != current.ID || files[0].LinkPath != current.LinkPath || files[0].Revoked || len(files[0].Active) != 1 ||
 			files[0].BytesSent != 9000 || files[0].Completed != 2 {
 			t.Fatalf("failed to merge archived totals, current link and old reader: %+v", files)

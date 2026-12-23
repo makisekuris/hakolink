@@ -3,6 +3,7 @@ package sharing
 import (
 	"github.com/egoist/mygo/ui"
 
+	"hakolink/internal/downloadview"
 	"hakolink/internal/history"
 	"hakolink/internal/share"
 )
@@ -30,7 +31,7 @@ func (p *Panel) WatchSources(update func(func()), saved []history.Summary, live 
 		update: update,
 		files:  make(map[history.File]*archiveSourceSlot),
 	}
-	p.sources.merge(FilesByPath(saved, live))
+	p.sources.merge(downloadview.FilesByPath(saved, live))
 	p.sources.refresh()
 }
 

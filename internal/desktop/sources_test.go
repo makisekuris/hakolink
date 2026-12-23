@@ -12,6 +12,7 @@ import (
 	"hakolink/internal/desktop/components"
 	"hakolink/internal/desktop/sharing"
 	"hakolink/internal/desktop/uitest"
+	"hakolink/internal/downloadview"
 	"hakolink/internal/history"
 	"hakolink/internal/share"
 )
@@ -138,7 +139,7 @@ func TestPausedLinkAndDrainingSourceStates(t *testing.T) {
 	draining := share.Share{File: older, ID: "old", Revoked: true, Source: share.SourceStatus{Kind: share.SourceReplaced}, Active: []share.Transfer{{IP: "192.168.0.5"}}}
 	saved := []history.Summary{{File: meta, Completed: 3}}
 	for _, input := range [][]share.Share{{draining, current}, {current, draining}} {
-		rows := sharing.FilesByPath(saved, input)
+		rows := downloadview.FilesByPath(saved, input)
 		if len(rows) != 1 || rows[0].Source != current.Source || rows[0].ID != current.ID ||
 			len(rows[0].Active) != 1 || rows[0].Completed != 3 || transferTabStates(rows, nil)[0].status != "可下载 0 · 1 个下载连接" {
 			t.Fatalf("paused link with an older reader: %+v", rows)
@@ -153,7 +154,7 @@ func TestPausedLinkAndDrainingSourceStates(t *testing.T) {
 			t.Fatalf("paused link controls: %+v, %+v, %v", button, mark, v.Texts())
 		}
 	}
-	rows := sharing.FilesByPath(saved, []share.Share{draining})
+	rows := downloadview.FilesByPath(saved, []share.Share{draining})
 	if rows[0].File != meta || rows[0].Source.Kind != share.SourceUnchecked || rows[0].ID != "" || len(rows[0].Active) != 1 {
 		t.Fatalf("an older draining link changed the saved file's state: %+v", rows[0])
 	}

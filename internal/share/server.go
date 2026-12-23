@@ -2,11 +2,9 @@
 package share
 
 import (
+	"context"
 	"errors"
-	"fmt"
-	"net"
 	"net/http"
-	"net/netip"
 	"slices"
 	"sync"
 	"time"
@@ -33,6 +31,7 @@ type Server struct {
 	byPath       map[string]*sharedFile       // Published links, including temporarily unavailable sources.
 	pendingBatch map[string]*groupBatchTicket // Unclaimed tickets, keyed by random token.
 	inbox        inbox
+	watch        *transferWatch
 	closed       bool
 	inFlight     sync.WaitGroup
 	closeOnce    sync.Once
@@ -42,26 +41,18 @@ type Server struct {
 // Start reuses a published port when possible and verifies saved downloads
 // in the background. A changed preference overrides the previous port.
 func Start(addresses []lan.Address, port uint16, store *history.Store) (*Server, error) {
-	loopback := lan.Loopback()
-	seen := map[netip.Addr]bool{loopback.Prefix.Addr(): true}
-	var candidates []lan.Address
-	for _, address := range addresses {
-		ip := address.Prefix.Addr()
-		if !address.Prefix.IsValid() || !ip.Is4() || !(ip.IsPrivate() || ip.IsLoopback()) {
-			return nil, fmt.Errorf("需要局域网或回环 IPv4 地址，收到 %v", address.Prefix)
-		}
-		if !seen[ip] {
-			seen[ip] = true
-			candidates = append(candidates, address)
-		}
-	}
+	return StartWithOptions(addresses, port, store, ListenOptions{})
+}
 
+// StartWithOptions starts the same service as Start with the requested address
+// and port constraints. Only private and loopback IPv4 addresses are allowed.
+func StartWithOptions(addresses []lan.Address, port uint16, store *history.Store, opts ListenOptions) (*Server, error) {
 	saved := restorableLinks(store.Files(), time.Now())
 	var previous uint16
 	if len(saved) > 0 && saved[0].Link.PreferredPort == port {
 		previous = saved[0].Link.Port
 	}
-	bound, err := reservePort(candidates, port, previous, listenIPv4)
+	bound, err := reservePort(addresses, port, previous, opts, listenIPv4)
 	if err != nil {
 		return nil, err
 	}
@@ -95,16 +86,20 @@ func Start(addresses []lan.Address, port uint16, store *history.Store) (*Server,
 	return s, nil
 }
 
-func listenIPv4(ip netip.Addr, port uint16) (*net.TCPListener, error) {
-	return net.ListenTCP("tcp4", net.TCPAddrFromAddrPort(netip.AddrPortFrom(ip, port)))
-}
-
-// Addresses returns successfully bound addresses in display order, loopback last.
+// Addresses returns successfully bound addresses in display order. Exact
+// binding preserves input order. Otherwise 127.0.0.1 comes last.
 func (s *Server) Addresses() []lan.Address { return slices.Clone(s.addresses) }
 
 func (s *Server) Port() uint16 { return s.port }
 
 func (s *Server) BindFailures() []error { return slices.Clone(s.bindFailures) }
+
+// DrainHTTP stops accepting connections and waits for handlers to finish
+// writing responses, including the receipt after the last successful upload.
+// Call Close afterwards to release server resources.
+func (s *Server) DrainHTTP(ctx context.Context) error {
+	return s.http.Shutdown(ctx)
+}
 
 // Close preserves published downloads for the next launch. Upload links are
 // always scoped to this service instance.

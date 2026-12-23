@@ -15,14 +15,13 @@ type FolderOptions struct {
 	ExcludeDir    string
 }
 
-// FolderFile is a regular file found by ScanFolder. Info is the Lstat result
+// FolderFile is a regular file selected for import. Info is the Lstat result
 // for Path, retained for an os.SameFile check before opening the file.
 type FolderFile struct {
 	Path string
 	Info os.FileInfo
 
-	// root is used by checkFolderFile to recheck every directory between the
-	// selected root and Path.
+	// root is the explicitly selected file or the folder that was scanned.
 	root string
 }
 
@@ -40,6 +39,18 @@ type FolderScan struct {
 }
 
 var errFolderExcluded = errors.New("已跳过 HakoLink 数据目录")
+
+// SelectFolderFile selects one file for ImportFolder without scanning its
+// siblings. Pass the absolute path and its os.Lstat result.
+func SelectFolderFile(path string, info os.FileInfo) (FolderFile, error) {
+	if !filepath.IsAbs(path) {
+		return FolderFile{}, fmt.Errorf("文件路径 %q 必须是绝对路径", path)
+	}
+	if folderScanLink(info) || !info.Mode().IsRegular() {
+		return FolderFile{}, fmt.Errorf("无法共享 %q，请选择普通文件或文件夹", path)
+	}
+	return FolderFile{Path: path, Info: info, root: path}, nil
+}
 
 // ScanFolder reads metadata only. A root error stops the scan. Other errors
 // belong in the preview, where the owner can still choose readable siblings.
@@ -143,10 +154,14 @@ func folderScanUnder(path string, excluded os.FileInfo) (bool, error) {
 // replaced with links while the preview was on screen.
 func checkFolderFile(file FolderFile) error {
 	rel, err := filepath.Rel(file.root, file.Path)
-	if err != nil || !filepath.IsLocal(rel) || rel == "." || !filepath.IsAbs(file.root) {
+	if err != nil || !filepath.IsLocal(rel) || !filepath.IsAbs(file.root) {
 		return errors.New("文件不在选中的目录内")
 	}
-	for parent := filepath.Dir(file.Path); ; parent = filepath.Dir(parent) {
+	for path := file.Path; path != file.root; {
+		parent := filepath.Dir(path)
+		if parent == path {
+			return errors.New("文件不在选中的目录内")
+		}
 		info, err := os.Lstat(parent)
 		if err != nil {
 			return err
@@ -154,12 +169,7 @@ func checkFolderFile(file FolderFile) error {
 		if folderScanLink(info) || !info.IsDir() {
 			return fmt.Errorf("文件夹 %q 已被替换", parent)
 		}
-		if parent == file.root {
-			break
-		}
-		if parent == filepath.Dir(parent) {
-			return errors.New("文件不在选中的目录内")
-		}
+		path = parent
 	}
 	current, err := os.Lstat(file.Path)
 	if err != nil {

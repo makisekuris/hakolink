@@ -6,7 +6,6 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"hakolink/internal/desktop/components"
-	"hakolink/internal/history"
 	"hakolink/internal/share"
 )
 
@@ -36,18 +35,4 @@ func fileRestrictionTags(c *ui.Context, file share.Share) {
 		label := fmt.Sprintf("%dh", limits.LifetimeHours)
 		components.SummaryTag(c, label, fmt.Sprintf("有效期 %d 小时", limits.LifetimeHours))
 	}
-}
-
-func requestStatus(status history.Status) string {
-	switch status {
-	case history.Completed:
-		return "已完成"
-	case history.Interrupted:
-		return "已中断"
-	case history.Stopped:
-		return "服务已停止"
-	case history.SourceModified:
-		return "源文件已修改"
-	}
-	return string(status)
 }

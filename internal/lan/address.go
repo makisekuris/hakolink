@@ -27,6 +27,11 @@ func (a Address) DisplayName() string {
 	return cmp.Or(a.Label, a.Interface)
 }
 
+// CanListen restricts both explicit and discovered listeners to local IPv4 networks.
+func CanListen(ip netip.Addr) bool {
+	return ip.Is4() && (ip.IsLoopback() || ip.IsPrivate())
+}
+
 func Loopback() Address {
 	return Address{Prefix: loopbackPrefix, Label: "仅本机"}
 }

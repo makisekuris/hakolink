@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/adrg/xdg"
+
+	"hakolink/internal/datadir"
 )
 
 func TestLinuxStartupUsesXDGDataHome(t *testing.T) {
@@ -58,6 +60,14 @@ func TestDataDirectoryRejectsInvalidHome(t *testing.T) {
 	if entries, err := os.ReadDir(root); err != nil || len(entries) != 0 {
 		t.Fatalf("invalid home left files in the working directory: %v, %v", entries, err)
 	}
+}
+
+func portableDataDirectory(executable string) (string, error) {
+	dir, err := datadir.Portable(executable)
+	if err != nil {
+		return "", err
+	}
+	return ensureDataDirectory(dir, os.Mkdir)
 }
 
 func TestPortableDataDirectoryInvalidEntry(t *testing.T) {

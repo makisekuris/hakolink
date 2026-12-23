@@ -16,6 +16,15 @@ const DefaultPort uint16 = 7355
 
 const maxDynamicPortAttempts = 8
 
+// ListenOptions controls address and port selection. The zero value uses
+// the desktop defaults.
+type ListenOptions struct {
+	// Exact requires every supplied address and adds no implicit loopback.
+	Exact bool
+	// StrictPort requires the specified nonzero port, even on restart.
+	StrictPort bool
+}
+
 type portListeners struct {
 	port      uint16
 	listeners []*net.TCPListener
@@ -25,7 +34,39 @@ type portListeners struct {
 
 type listenFunc func(netip.Addr, uint16) (*net.TCPListener, error)
 
-func reservePort(candidates []lan.Address, preferred, previous uint16, listen listenFunc) (portListeners, error) {
+func listenIPv4(ip netip.Addr, port uint16) (*net.TCPListener, error) {
+	return net.ListenTCP("tcp4", net.TCPAddrFromAddrPort(netip.AddrPortFrom(ip, port)))
+}
+
+func listenAddresses(addresses []lan.Address, exact bool) ([]lan.Address, error) {
+	if !exact {
+		// Reserve the port on loopback first, even if discovery omitted it.
+		addresses = append([]lan.Address{lan.Loopback()}, addresses...)
+	} else if len(addresses) == 0 {
+		return nil, errors.New("请指定至少一个监听地址")
+	}
+	seen := make(map[netip.Addr]bool)
+	var candidates []lan.Address
+	for _, address := range addresses {
+		ip := address.Prefix.Addr()
+		if !address.Prefix.IsValid() || !lan.CanListen(ip) {
+			return nil, fmt.Errorf("需要局域网或回环 IPv4 地址，收到 %v", address.Prefix)
+		}
+		if !seen[ip] {
+			seen[ip] = true
+			candidates = append(candidates, address)
+		}
+	}
+	return candidates, nil
+}
+
+func portAttempts(preferred, previous uint16, strict bool) ([]uint16, error) {
+	if strict {
+		if preferred == 0 {
+			return nil, errors.New("固定监听端口必须在 1 到 65535 之间")
+		}
+		return []uint16{preferred}, nil
+	}
 	// Try the published port before falling back to the preference and then
 	// to an OS-assigned port. Either fixed port may be absent.
 	var attempts []uint16
@@ -35,10 +76,21 @@ func reservePort(candidates []lan.Address, preferred, previous uint16, listen li
 	if preferred != 0 {
 		attempts = append(attempts, preferred)
 	}
-	attempts = append(attempts, make([]uint16, maxDynamicPortAttempts)...)
+	return append(attempts, make([]uint16, maxDynamicPortAttempts)...), nil
+}
+
+func reservePort(addresses []lan.Address, preferred, previous uint16, opts ListenOptions, listen listenFunc) (portListeners, error) {
+	candidates, err := listenAddresses(addresses, opts.Exact)
+	if err != nil {
+		return portListeners{}, err
+	}
+	attempts, err := portAttempts(preferred, previous, opts.StrictPort)
+	if err != nil {
+		return portListeners{}, err
+	}
 	var lastConflict error
 	for _, port := range attempts {
-		bound, err := bindPort(candidates, port, listen)
+		bound, err := bindPort(candidates, port, opts.Exact, listen)
 		if err == nil {
 			return bound, nil
 		}
@@ -46,7 +98,7 @@ func reservePort(candidates []lan.Address, preferred, previous uint16, listen li
 		for _, listener := range bound.listeners {
 			closeErr = errors.Join(closeErr, listener.Close())
 		}
-		if closeErr != nil || !portInUse(err) {
+		if closeErr != nil || opts.StrictPort || !portInUse(err) {
 			return portListeners{}, errors.Join(err, closeErr)
 		}
 		lastConflict = err
@@ -54,31 +106,31 @@ func reservePort(candidates []lan.Address, preferred, previous uint16, listen li
 	return portListeners{}, fmt.Errorf("无法为所有监听地址分配同一端口：%w", lastConflict)
 }
 
-// The loopback socket reserves the port while the other interfaces bind. The
-// caller owns every opened listener, including partial results after a conflict.
-func bindPort(candidates []lan.Address, port uint16, listen listenFunc) (portListeners, error) {
-	loopback := lan.Loopback()
-	local, err := listen(loopback.Prefix.Addr(), port)
-	if err != nil {
-		return portListeners{}, err
-	}
-	bound := portListeners{
-		port:      local.Addr().(*net.TCPAddr).AddrPort().Port(),
-		listeners: []*net.TCPListener{local},
-	}
-	for _, address := range candidates {
+// The first socket reserves the port for all other addresses. The caller
+// owns every opened listener, including partial results after a failure.
+func bindPort(candidates []lan.Address, port uint16, exact bool, listen listenFunc) (portListeners, error) {
+	bound := portListeners{port: port}
+	for i, address := range candidates {
 		listener, err := listen(address.Prefix.Addr(), bound.port)
 		if err != nil {
-			if portInUse(err) {
+			if i == 0 || exact || portInUse(err) {
 				return bound, err
 			}
 			bound.failures = append(bound.failures, err)
 			continue
 		}
 		bound.listeners = append(bound.listeners, listener)
+		if i == 0 {
+			bound.port = listener.Addr().(*net.TCPAddr).AddrPort().Port()
+			if !exact {
+				continue // Display the implicit loopback address last.
+			}
+		}
 		bound.addresses = append(bound.addresses, address)
 	}
-	bound.addresses = append(bound.addresses, loopback)
+	if !exact {
+		bound.addresses = append(bound.addresses, candidates[0])
+	}
 	return bound, nil
 }
 

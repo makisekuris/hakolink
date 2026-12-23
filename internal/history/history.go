@@ -34,6 +34,15 @@ type File struct {
 	Limits     ShareLimits `json:"limits,omitzero"`
 }
 
+// ExpiresAt returns the deadline shared by all URLs of this publication.
+// An unlimited lifetime has a zero deadline.
+func (f File) ExpiresAt() time.Time {
+	if f.Limits.LifetimeHours == 0 {
+		return time.Time{}
+	}
+	return f.SharedAt.Add(time.Duration(f.Limits.LifetimeHours) * time.Hour)
+}
+
 // Link is the durable identity and source information for a published
 // download link. A zero Link identifies an archived record.
 //

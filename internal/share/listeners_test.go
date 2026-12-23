@@ -78,6 +78,30 @@ func TestStartValidatesAllAddressesBeforeBinding(t *testing.T) {
 	}
 }
 
+func TestExactListenPortConflictAndAddressOrder(t *testing.T) {
+	busy := startTestServer(t, nil, 0).Port()
+	addresses := []lan.Address{lan.Loopback(), secondTestAddress(t)}
+	opts := ListenOptions{Exact: true, StrictPort: true}
+	if s, err := StartWithOptions(addresses, busy, memoryStore(t), opts); err == nil {
+		s.Close()
+		t.Fatalf("strict bind to busy port %d succeeded", busy)
+	} else if !portInUse(err) {
+		t.Fatalf("strict bind failed with %v", err)
+	}
+
+	opts.StrictPort = false
+	s, err := StartWithOptions(addresses, busy, memoryStore(t), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if s.Port() == 0 || s.Port() == busy || !slices.Equal(s.Addresses(), addresses) {
+		t.Fatalf("fallback bound %+v on port %d", s.Addresses(), s.Port())
+	}
+}
+
 func TestLANPortConflictReleasesTrialListeners(t *testing.T) {
 	second := secondTestAddress(t)
 	ip := second.Prefix.Addr()

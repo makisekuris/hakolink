@@ -13,8 +13,8 @@ import (
 )
 
 func expired(file history.File, now time.Time) bool {
-	hours := file.Limits.LifetimeHours
-	return hours > 0 && !now.Before(file.SharedAt.Add(time.Duration(hours)*time.Hour))
+	deadline := file.ExpiresAt()
+	return !deadline.IsZero() && !now.Before(deadline)
 }
 
 func restorableLinks(rows []history.Summary, now time.Time) []history.Summary {

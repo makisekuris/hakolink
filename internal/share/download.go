@@ -14,6 +14,7 @@ import (
 )
 
 type Transfer struct {
+	eventID    uint64
 	DownloadID string
 	IP         string
 	BytesSent  uint64
@@ -35,10 +36,13 @@ type Share struct {
 	Source       SourceStatus
 }
 
+// Enabled includes shares waiting for a source to become available.
+func (f Share) Enabled() bool { return f.ID != "" && !f.Revoked }
+
 // Published reports whether the last source check allows a download. A
 // waiting drive keeps the file's switch on but hides it from the group page.
 func (f Share) Published() bool {
-	return f.ID != "" && !f.Revoked && (f.Source.Kind == SourceOK || f.Source.Kind == SourceUnchecked)
+	return f.Enabled() && (f.Source.Kind == SourceOK || f.Source.Kind == SourceUnchecked)
 }
 
 type sharedFile struct {
@@ -145,6 +149,14 @@ func (s *Server) revoke(f *sharedFile) {
 	if !f.share.Revoked {
 		f.share.Revoked = true
 		delete(s.byKey, f.link.ID)
+		if s.watch != nil {
+			if limit := f.share.Limits.MaxRequests; limit > 0 && f.share.UsedRequests == limit {
+				s.watch.exhausted++
+			}
+			if len(s.byKey) == 0 {
+				s.watch.notify()
+			}
+		}
 		delete(s.byPath, f.share.Path)
 		s.dropRef(f)
 	}
