@@ -34,7 +34,7 @@ func TestDesktopReorderKeepsGroupPageAndDownloadLinks(t *testing.T) {
 	if err := s.store.SetManualOrder(true); err != nil {
 		t.Fatal(err)
 	}
-	undo, err := s.store.ReorderFilesWithUndo([]history.Summary{summaryForPath(t, s, path)}, group,
+	undo, err := s.store.InsertFilesWithUndo([]history.Summary{summaryForPath(t, s, path)}, group,
 		history.Insertion{Neighbor: summaryForPath(t, s, second), After: true})
 	if err != nil || undo == nil || s.store.Catalog().Files[0].File.Path != second {
 		t.Fatalf("desktop reorder failed: %v", err)
@@ -55,6 +55,42 @@ func TestDesktopReorderKeepsGroupPageAndDownloadLinks(t *testing.T) {
 	}
 	if row := summaryForPath(t, s, path); row.Completed != 2 || groupMemberPath(group, row) != member {
 		t.Fatalf("reorder or undo changed the URL or download history: %+v", row)
+	}
+}
+
+func TestCrossGroupInsertionOnlyReplacesMovedMemberURL(t *testing.T) {
+	s := handlerServer(t)
+	path, direct := addFile(t, s, "z.txt", []byte("incoming"))
+	source := createTestGroup(t, s, "Source", s.store.Files())
+	anchor, _ := addFile(t, s, "a.txt", []byte("existing"))
+	target := createTestGroup(t, s, "Target", []history.Summary{summaryForPath(t, s, anchor)})
+	if err := s.store.SetManualOrder(true); err != nil {
+		t.Fatal(err)
+	}
+	moving, neighbor := summaryForPath(t, s, path), summaryForPath(t, s, anchor)
+	oldURL, stableURL := groupMemberPath(source, moving), groupMemberPath(target, neighbor)
+	undo, err := s.store.InsertFilesWithUndo([]history.Summary{moving}, target, history.Insertion{Neighbor: neighbor})
+	if err != nil || undo == nil || s.store.Catalog().Files[0].File.Path != path {
+		t.Fatalf("cross-group insertion failed: %v", err)
+	}
+	newURL := groupMemberPath(target, summaryForPath(t, s, path))
+	page := request(s, "GET", GroupLinkPath(target), nil).Body.String()
+	if strings.Index(page, stableURL) < 0 || strings.Index(page, stableURL) >= strings.Index(page, newURL) {
+		t.Fatal("recipient page lost name order or the existing member URL")
+	}
+	if request(s, "GET", oldURL, nil).Code != 404 || request(s, "GET", newURL, nil).Code != 200 ||
+		request(s, "GET", stableURL, nil).Code != 200 {
+		t.Fatal("insertion did not preserve access for the shifted file and move access for the incoming file")
+	}
+	if err := s.store.UndoMove(undo); err != nil {
+		t.Fatal(err)
+	}
+	restored := summaryForPath(t, s, path)
+	if restored.Completed != 1 || summaryForPath(t, s, anchor).Completed != 1 ||
+		request(s, "GET", oldURL, nil).Code != 404 || request(s, "GET", newURL, nil).Code != 404 ||
+		request(s, "GET", groupMemberPath(source, restored), nil).Code != 200 ||
+		request(s, "GET", direct.LinkPath, nil).Code != 200 || request(s, "GET", stableURL, nil).Code != 200 {
+		t.Fatal("undo lost downloads, restored obsolete URLs or revoked a stable URL")
 	}
 }
 

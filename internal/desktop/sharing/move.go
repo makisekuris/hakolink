@@ -63,15 +63,19 @@ func (v View) moveImpact(files []share.Share, picked selection, target string) m
 	return impact
 }
 
-func (m moveImpact) preview(target history.Group) string {
+func (m moveImpact) preview(target history.Group, at *history.Insertion) string {
+	message := fmt.Sprintf("将 %d 个文件移至「%s」", m.changed, target.Name)
+	if target.ID == "" {
+		message = fmt.Sprintf("移出 %d 个文件", m.changed)
+	}
+	if at != nil {
+		message += " · " + insertionHint(*at)
+	}
 	switch {
 	case target.ID == "" && m.closes > 0:
-		return fmt.Sprintf("移出 %d 个文件 · %d 个原分组的链接将关闭", m.changed, m.closes)
+		return message + fmt.Sprintf(" · %d 个原分组的链接将关闭", m.closes)
 	case target.ID == "":
-		return fmt.Sprintf("移出 %d 个文件 · 保留单文件链接", m.changed)
-	}
-	message := fmt.Sprintf("将 %d 个文件移至「%s」", m.changed, target.Name)
-	switch {
+		return message + " · 保留单文件链接"
 	case m.visible > 0:
 		return message + fmt.Sprintf(" · 新增 %d 个可下载文件", m.visible)
 	case m.enabled > 0:
@@ -81,22 +85,28 @@ func (m moveImpact) preview(target history.Group) string {
 	}
 }
 
-func (v View) dropFiles(c *ui.Context, files []share.Share, picked selection, target history.Group) {
+func (v View) dropFiles(c *ui.Context, files []share.Share, picked selection, target history.Group, at *history.Insertion) {
 	impact := v.moveImpact(files, picked, target.ID)
 	if impact.changed == 0 {
 		return
 	}
 	if target.ID != "" && impact.enabled > 0 {
-		v.groupEdit = groupEdit{open: true, op: confirmDrop, group: target, picked: picked}
+		v.groupEdit = groupEdit{open: true, op: confirmDrop, group: target, picked: picked, insert: at}
 		return
 	}
-	if err := v.commitDrop(c, picked, target, impact); err != nil {
+	if err := v.commitDrop(c, picked, target, at, impact); err != nil {
 		v.Report("无法移动文件", err.Error())
 	}
 }
 
-func (v View) commitDrop(c *ui.Context, picked selection, target history.Group, impact moveImpact) error {
-	undo, err := v.History.MoveFilesWithUndo(picked.files(), target)
+func (v View) commitDrop(c *ui.Context, picked selection, target history.Group, at *history.Insertion, impact moveImpact) error {
+	var undo *history.MoveUndo
+	var err error
+	if at == nil {
+		undo, err = v.History.MoveFilesWithUndo(picked.files(), target)
+	} else {
+		undo, err = v.History.InsertFilesWithUndo(picked.files(), target, *at)
+	}
 	if err != nil || undo == nil {
 		return err
 	}
@@ -190,6 +200,10 @@ func (v View) dropNotice(c *ui.Context, files []share.Share) {
 		notice = "文件可下载时，持有" + d.undo.groups + "分组链接的人将能再次访问这些共享文件。"
 	}
 	ui.Text(c, description).SingleLine().TruncateMiddle().Tooltip(description).FontWeight(600)
+	if d.insert != nil {
+		position := insertionHint(*d.insert)
+		ui.Text(c, position).SingleLine().TruncateMiddle().Tooltip(position)
+	}
 	colors := components.ButtonColors(c.Theme(), components.Warning)
 	ui.Text(c, notice).Role(ui.RoleStatus).FontSize(13).TextColor(colors.Ink).
 		Background(colors.Fill).Radius(6).Padding(7, 10).MaxLines(5).TruncateMiddle().Tooltip(notice)

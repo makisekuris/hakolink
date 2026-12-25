@@ -93,10 +93,10 @@ func TestManualDragSelectedFilesMovesInDisplayOrderAndUndo(t *testing.T) {
 	enableManualOrder(t, store)
 	view := folderTester(v, 640, 560)
 	clickGroupControl(t, view, "选择")
-	for _, name := range []string{"a.txt", "b.txt", "c.txt"} {
+	for _, name := range []string{"a.txt", "b.txt"} {
 		clickGroupControl(t, view, "选择 "+name)
 	}
-	if !view.HasText("已选 3 项") {
+	if !view.HasText("已选 2 项") {
 		t.Fatalf("selection count missing before manual drag: %v", view.Texts())
 	}
 	clickGroupControl(t, view, "分组 B")
@@ -113,7 +113,7 @@ func TestManualDragSelectedFilesMovesInDisplayOrderAndUndo(t *testing.T) {
 	if got := offlineMembership(t, store, "c.txt"); got.GroupID != target.ID {
 		t.Fatalf("existing target member moved away: %+v", got)
 	}
-	assertManualUIOrder(t, view, "c.txt", "b.txt", "a.txt")
+	assertManualUIOrder(t, view, "b.txt", "a.txt", "c.txt")
 
 	clickGroupControl(t, view, "撤销")
 	if offlineMembership(t, store, "b.txt").GroupID != groupA.ID || offlineMembership(t, store, "a.txt").GroupID != groupB.ID || !v.collapsed[groupB.ID] {
@@ -143,22 +143,32 @@ func TestManualDragNonAdjacentFilesMovesOneBlock(t *testing.T) {
 	assertManualUIOrder(t, view, "a", "b", "c", "d")
 }
 
-func TestManualDragCrossSectionAlwaysAppendsOverACard(t *testing.T) {
-	v, store := offlineDragView(t, "a", "b", "c", "d")
-	offlineGroup(t, store, "资料", "a", "b")
-	enableManualOrder(t, store)
-	view := folderTester(v, 532, 540)
-	// The upper half inserts before c only when the whole selection
-	// already belongs to the ungrouped section.
-	dragLabel(t, view, "查看 a 的详情", "查看 c 的详情")
-	assertManualUIOrder(t, view, "b", "c", "d", "a")
-	requireOfflineUngrouped(t, store, "a")
-	dragLabel(t, view, "查看 a 的详情", "查看 c 的详情")
-	assertManualUIOrder(t, view, "b", "a", "c", "d")
-	dragLabel(t, view, "查看 a 的详情", "查看 b 的详情")
-	assertManualUIOrder(t, view, "b", "a", "c", "d")
-	if offlineMembership(t, store, "a").GroupID != offlineMembership(t, store, "b").GroupID {
-		t.Fatal("the upper half of a member card did not accept an incoming file")
+func TestManualDragCrossSectionInsertsAtCardEdge(t *testing.T) {
+	for _, tc := range []struct {
+		from, to string
+		lower    bool
+		order    []string
+	}{
+		{"a", "c", false, []string{"b", "a", "c", "d"}},
+		{"a", "c", true, []string{"b", "c", "a", "d"}},
+		{"c", "a", false, []string{"c", "a", "b", "d"}},
+		{"c", "a", true, []string{"a", "c", "b", "d"}},
+	} {
+		t.Run(fmt.Sprintf("%s to %s lower=%t", tc.from, tc.to, tc.lower), func(t *testing.T) {
+			v, store := offlineDragView(t, "a", "b", "c", "d")
+			offlineGroup(t, store, "资料", "a", "b")
+			enableManualOrder(t, store)
+			view := folderTester(v, 532, 540)
+			x, y := manualCardPoint(t, view, "查看 "+tc.to+" 的详情", tc.lower)
+			// A quick drag can release at the destination without a hover frame.
+			view.Press(dragSourcePoint(t, view, "查看 "+tc.from+" 的详情"))
+			view.Release(x, y)
+			view.Frame()
+			assertManualUIOrder(t, view, tc.order...)
+			if offlineMembership(t, store, tc.from).GroupID != offlineMembership(t, store, tc.to).GroupID {
+				t.Fatal("the file did not join the destination section")
+			}
+		})
 	}
 }
 
@@ -256,7 +266,11 @@ func TestManualModeKeepsExternalGroupDropTarget(t *testing.T) {
 	group := store.Catalog().Groups[0]
 	view := folderTester(v, 600, 460)
 	target := dragBounds(t, view, "查看 b.txt 的详情")
-	if !view.DropFiles(target.X+target.W/2, target.Y+target.H/2, files[0].Path) || v.form.target != group {
+	x, y := target.X+target.W/2, target.Y+target.H/2
+	if !view.DragFiles(x, y) || !view.HasText("＋ 添加到「资料」") || view.HasText("放在") {
+		t.Fatalf("external drag offered a manual position: %v", view.Texts())
+	}
+	if !view.DropFiles(x, y, files[0].Path) || v.form.target != group {
 		t.Fatalf("manual mode lost the external group target: %v", view.Texts())
 	}
 	clickGroupControl(t, view, "取消添加")

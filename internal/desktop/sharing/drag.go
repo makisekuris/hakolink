@@ -1,7 +1,6 @@
 package sharing
 
 import (
-	"fmt"
 	"maps"
 
 	"github.com/egoist/mygo/ui"
@@ -30,7 +29,9 @@ func (s *dragState) accepts(path draggedPath, ok bool) bool {
 
 type dragFrame struct {
 	*dragState
-	areas      groupDropAreas
+	areas      []groupDropArea
+	loose      []ui.Element
+	edge       cardEdge
 	surface    ui.Element
 	next, drop dragHover
 }
@@ -98,12 +99,8 @@ func (v View) dragToolbar(c *ui.Context, files []share.Share) {
 		hint = "拖到文件上调整顺序 · Esc 取消"
 	}
 	switch h.action {
-	case insertAtCard:
-		side := "前面"
-		if h.insert.After {
-			side = "后面"
-		}
-		hint = fmt.Sprintf("调整顺序 · 放在「%s」%s", h.insert.Neighbor.File.Name, side)
+	case reorderSection:
+		hint = "调整顺序 · " + insertionHint(h.insert)
 	case keepPosition:
 		if v.manualOrder {
 			hint = "调整顺序 · 当前位置不变"
@@ -111,7 +108,7 @@ func (v View) dragToolbar(c *ui.Context, files []share.Share) {
 			hint = "已在此分组中"
 		}
 	case changeSection:
-		hint = v.moveImpact(files, picked, h.target.ID).preview(h.target)
+		hint = v.moveImpact(files, picked, h.target.ID).preview(h.target, h.insertion())
 	}
 	dragHint(c, hint)
 	if canUngroup {
@@ -125,7 +122,7 @@ func (v View) dragToolbar(c *ui.Context, files []share.Share) {
 
 func dragHint(c *ui.Context, hint string) {
 	ui.Row(c).Width(0).Grow(1).MinWidth(0).MinHeight(32).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, hint).SingleLine().TruncateMiddle().Shrink(1).MinWidth(0).
+		ui.Text(c, hint).SingleLine().TruncateMiddle().Tooltip(hint).Shrink(1).MinWidth(0).
 			Role(ui.RoleStatus).FontSize(13).TextColor(c.Theme().TextMuted)
 	})
 }
@@ -144,11 +141,11 @@ func (v View) finishDragFrame(c *ui.Context, zone ui.Element, files []share.Shar
 		d.next.source = d.pressed
 	}
 	for _, area := range d.areas {
-		v.dragTarget(c, area.shell, area.group, nil)
+		v.dragTarget(c, area.shell, area.group)
 	}
 	next, drop := d.next, d.drop
 	if next.action == changeSection {
-		d.areas.highlight(c.Theme(), next.target.ID)
+		d.highlight(c.Theme(), next.target.ID, next.insertion() != nil)
 	}
 	// The card tracks the drag over other parts of the window. Once it
 	// scrolls out of the virtual list, the panel still receives DragOver.
@@ -166,10 +163,10 @@ func (v View) finishDragFrame(c *ui.Context, zone ui.Element, files []share.Shar
 		c.Invalidate()
 	}
 	switch drop.action {
-	case insertAtCard:
+	case reorderSection:
 		v.reorderFiles(c, d.picked, drop.target, drop.insert)
 	case changeSection:
-		v.dropFiles(c, files, d.picked, drop.target)
+		v.dropFiles(c, files, d.picked, drop.target, drop.insertion())
 	}
 	if _, held := d.surface.PressedButton(); !held && next.source == "" {
 		*d.dragState = dragState{}

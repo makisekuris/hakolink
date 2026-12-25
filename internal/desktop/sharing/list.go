@@ -134,8 +134,11 @@ func (v View) file(c *ui.Context, row listRow) {
 			})
 	}, nil)
 	if v.drag != nil && saved != nil {
-		if v.manualOrder {
-			v.dragTarget(c, card, row.group, &row)
+		if v.manualOrder && v.drag.active {
+			if row.group.ID == "" && len(v.groups) > 0 {
+				v.drag.loose = append(v.drag.loose, card)
+			}
+			v.cardInsertion(card, row)
 		}
 		v.dragSurface(c, card, *saved)
 	}

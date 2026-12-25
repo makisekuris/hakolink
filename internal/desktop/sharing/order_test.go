@@ -1,7 +1,9 @@
 package sharing
 
 import (
+	"fmt"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -92,4 +94,125 @@ func TestInsertionLineTracksTheCardEdgeAndClearsOnCancel(t *testing.T) {
 		view.Release(b.X+5, b.Y+5)
 		check(false, false)
 	}
+}
+
+func TestCrossSectionDropOnTheInsertionLine(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		v, store := offlineDragView(t, "a", "b", "c")
+		group := offlineGroup(t, store, "资料", "a", "b")
+		enableManualOrder(t, store)
+		view := folderTester(v, 532, 460)
+		view.SetDark(dark)
+		theme := ui.LightTheme()
+		if dark {
+			theme = ui.DarkTheme()
+		}
+		accent := components.ButtonColors(components.Theme(theme), components.TransferAdd).Fill
+		header := dragBounds(t, view, "分组 资料")
+		b := dragBounds(t, view, "查看 b 的详情")
+		tint := func() [2]ui.Color {
+			img := view.Image()
+			var colors [2]ui.Color
+			for i, r := range []ui.Rect{header, b} {
+				pixel := img.RGBAAt(components.ListInset+4, int(r.Y+r.H/2))
+				colors[i] = ui.RGB(pixel.R, pixel.G, pixel.B)
+			}
+			return colors
+		}
+		base := tint()
+		beginDrag(t, view, "查看 c 的详情")
+		view.Move(header.X+5, header.Y+5)
+		appendTint := tint()
+		above := ui.Rect{X: 310, Y: b.Y - 22, W: 100, H: 21}
+		if uitest.ContainsInk(view, above, accent) || view.HasText("放在") {
+			t.Fatal("a header offered an insertion")
+		}
+		view.Move(b.X+5, b.Y+5)
+		insertTint := tint()
+		for i := range base {
+			if base[i] == insertTint[i] || appendTint[i] == insertTint[i] || base[i] == appendTint[i] {
+				t.Fatalf("expected distinct header and insertion highlights on shell %d, dark=%v", i, dark)
+			}
+		}
+		if !uitest.ContainsInk(view, above, accent) || !view.HasText("放在「b」前面") || !view.HasText("移至「资料」") {
+			t.Fatalf("missing simultaneous target and position: %v", view.Texts())
+		}
+		// Release on the actual painted line, outside either card.
+		image := view.Image()
+		x, y := float32(180), above.Y
+		for ; y < b.Y; y++ {
+			p := image.RGBAAt(int(x), int(y))
+			if p.R == accent.R && p.G == accent.G && p.B == accent.B {
+				break
+			}
+		}
+		view.Move(x, y)
+		if y >= b.Y || tint() != insertTint || !uitest.ContainsInk(view, above, accent) {
+			t.Fatal("the insertion line disappeared over the gap")
+		}
+		view.Release(x, y)
+		view.Frame()
+		assertManualUIOrder(t, view, "a", "c", "b")
+		if offlineMembership(t, store, "c").GroupID != group.ID || tint() != base {
+			t.Fatal("dropping on the line lost the group or left it highlighted")
+		}
+	}
+}
+
+func TestCrossSectionReleaseAfterEdgeScrolling(t *testing.T) {
+	names := make([]string, 18)
+	for i := range names {
+		names[i] = fmt.Sprintf("f-%02d", i)
+	}
+	v, store := offlineDragView(t, names...)
+	offlineGroup(t, store, "A", names[0])
+	target := offlineGroup(t, store, "B", names[1:]...)
+	enableManualOrder(t, store)
+	view := folderTester(v, 532, 320)
+	list := dragBounds(t, view, "共享文件列表")
+	beginDrag(t, view, "查看 f-00 的详情")
+	view.Move(80, list.Y+list.H-3)
+	view.Advance(4 * time.Second)
+	if header, ok := view.Access("分组 B"); ok && !header.Offscreen {
+		t.Fatal("the destination header should have scrolled away")
+	}
+	view.Move(manualCardPoint(t, view, "查看 f-16 的详情", false))
+	if !view.HasText("放在「f-16」前面") {
+		t.Fatalf("missing edge after scrolling: %v", view.Texts())
+	}
+	view.Release(manualCardPoint(t, view, "查看 f-16 的详情", true))
+	view.Frame()
+	files := store.Catalog().Files
+	if files[16].Membership.GroupID != target.ID || files[16].File.Name != names[0] || files[17].File.Name != names[17] {
+		t.Fatalf("release did not insert after f-16 in B: %v", files[16].File.Name)
+	}
+}
+
+func TestLooseInsertionDoesNotHighlightTheWholeListOrAffectToolbarDrop(t *testing.T) {
+	v, store := offlineDragView(t, "a", "b", "c")
+	offlineGroup(t, store, "资料", "a")
+	enableManualOrder(t, store)
+	view := folderTester(v, 532, 480)
+	beginDrag(t, view, "查看 a 的详情")
+	out, ok := view.Find("移出分组")
+	if !ok {
+		t.Fatal("missing fixed ungroup target")
+	}
+	list := dragBounds(t, view, "共享文件列表")
+	b := dragBounds(t, view, "查看 b 的详情")
+	before := view.Image()
+	view.Move(b.X+5, b.Y+5)
+	after := view.Image()
+	if !view.HasText("放在「b」前面") || !view.HasText("移出 1 个文件") {
+		t.Fatalf("missing precise ungroup hint: %v", view.Texts())
+	}
+	for _, p := range []ui.Point{{X: 2, Y: list.Y + 10}, {X: out.X - 4, Y: out.Y + 4}} {
+		if before.RGBAAt(int(p.X), int(p.Y)) != after.RGBAAt(int(p.X), int(p.Y)) {
+			t.Fatalf("precise ungrouping highlighted another drop surface at %v", p)
+		}
+	}
+	view.Release(out.X+4, out.Y+4)
+	view.Frame()
+	requireOfflineUngrouped(t, store, "a")
+	assertManualUIOrder(t, view, "b", "c", "a")
 }

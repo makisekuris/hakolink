@@ -68,10 +68,13 @@ func (v View) listRow(c *ui.Context, row listRow, first bool) {
 	}
 	t := c.Theme()
 	if row.group.ID == "" {
-		ui.Column(c).PaddingTop(8).Children(func() {
+		ui.Column(c).PaddingTop(components.TransferCardGap).Children(func() {
 			if row.index < 0 {
 				heading := ui.Row(c).Radius(6).Padding(6, 8)
 				v.groupDropArea(heading, history.Group{})
+				if v.drag != nil && v.drag.active && v.manualOrder {
+					v.drag.loose = append(v.drag.loose, heading)
+				}
 				heading.Children(func() {
 					ui.Textf(c, "未分组 · %d", len(row.members)).FontSize(13).FontWeight(600).TextColor(t.TextMuted)
 				})
@@ -88,12 +91,12 @@ func (v View) listRow(c *ui.Context, row listRow, first bool) {
 		if !first {
 			shell.MarginTop(10)
 		}
-		shell.Padding(8, fileInset+components.TransferCardInset, 8, 10).BorderWidth(1).Radius(12)
+		shell.Padding(8, fileInset+components.TransferCardInset, components.TransferCardGap, 10).BorderWidth(1).Radius(12)
 		if len(row.members) > 0 && !v.collapsed[row.group.ID] {
 			shell.BorderWidth(1, 1, 0, 1).Radius(12, 12, 0, 0)
 		}
 	} else {
-		shell.Padding(0, fileInset, 8).BorderWidth(0, 1)
+		shell.Padding(0, fileInset, components.TransferCardGap).BorderWidth(0, 1)
 		if row.index == len(row.members)-1 {
 			shell.BorderWidth(0, 1, 1, 1).Radius(0, 0, 12, 12)
 		}

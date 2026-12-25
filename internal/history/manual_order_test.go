@@ -61,6 +61,14 @@ func summaryByName(t *testing.T, store *history.Store, name string) history.Summ
 	return history.Summary{}
 }
 
+func manualSnapshots(rows []history.Summary) map[string]history.Summary {
+	byName := make(map[string]history.Summary, len(rows))
+	for _, row := range rows {
+		byName[row.File.Name] = row
+	}
+	return byName
+}
+
 func TestManualOrderStartsByNameAndPersistsAcrossModeAndRestart(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "history.json")
 	store := open(t, path)
@@ -87,7 +95,7 @@ func TestManualOrderStartsByNameAndPersistsAcrossModeAndRestart(t *testing.T) {
 	// Change the saved order before leaving manual mode.
 	zeta := summaryByName(t, store, "zeta")
 	alpha := summaryByName(t, store, "alpha")
-	undo, err := store.ReorderFilesWithUndo([]history.Summary{zeta}, history.Group{}, history.Insertion{Neighbor: alpha})
+	undo, err := store.InsertFilesWithUndo([]history.Summary{zeta}, history.Group{}, history.Insertion{Neighbor: alpha})
 	if err != nil || undo == nil {
 		t.Fatalf("initial reorder = %v, %v", err, undo)
 	}
@@ -191,7 +199,7 @@ func TestManualOrderDistinguishesEqualNamesAndReplacements(t *testing.T) {
 	if rows[0].File != a || rows[1].File != b {
 		t.Fatal("equal names should start in path order")
 	}
-	if _, err := store.ReorderFilesWithUndo(rows[1:], history.Group{}, history.Insertion{Neighbor: rows[0]}); err != nil {
+	if _, err := store.InsertFilesWithUndo(rows[1:], history.Group{}, history.Insertion{Neighbor: rows[0]}); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.RecordShare(b, testLink("second")); err != nil {
@@ -223,7 +231,7 @@ func TestManualOrderReordersInSectionWithoutChangingAccessAndUndoRestores(t *tes
 
 	before := summaryByName(t, store, "bravo")
 	charlie := summaryByName(t, store, "charlie")
-	undo, err := store.ReorderFilesWithUndo([]history.Summary{before}, group, history.Insertion{
+	undo, err := store.InsertFilesWithUndo([]history.Summary{before}, group, history.Insertion{
 		Neighbor: charlie,
 		After:    true,
 	})
@@ -261,13 +269,10 @@ func TestManualOrderSelectionKeepsDisplayOrderAndNoOpDoesNotSave(t *testing.T) {
 	if err := store.SetManualOrder(true); err != nil {
 		t.Fatal(err)
 	}
-	rows := make(map[string]history.Summary)
-	for _, row := range manualRows(t, store, group.ID) {
-		rows[row.File.Name] = row
-	}
+	rows := manualSnapshots(manualRows(t, store, group.ID))
 	// The caller supplies the selection in reverse order. The saved display
 	// sequence remains the order in which the selected cards appeared.
-	undo, err := store.ReorderFilesWithUndo([]history.Summary{rows["charlie"], rows["bravo"]}, group, history.Insertion{
+	undo, err := store.InsertFilesWithUndo([]history.Summary{rows["charlie"], rows["bravo"]}, group, history.Insertion{
 		Neighbor: rows["alpha"],
 	})
 	if err != nil || undo == nil {
@@ -282,7 +287,7 @@ func TestManualOrderSelectionKeepsDisplayOrderAndNoOpDoesNotSave(t *testing.T) {
 	beforeRevision := store.Revision()
 	current := summaryByName(t, store, "bravo")
 	alpha := summaryByName(t, store, "alpha")
-	undo, err = store.ReorderFilesWithUndo([]history.Summary{current}, group, history.Insertion{
+	undo, err = store.InsertFilesWithUndo([]history.Summary{current}, group, history.Insertion{
 		Neighbor: alpha,
 		After:    true,
 	})
@@ -354,7 +359,7 @@ func TestManualOrderRejectsStaleSelectionAndNeighbor(t *testing.T) {
 	if err := store.MoveFiles([]history.Summary{bravo}, other.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.ReorderFilesWithUndo([]history.Summary{alpha}, group, history.Insertion{Neighbor: bravo}); err == nil {
+	if _, err := store.InsertFilesWithUndo([]history.Summary{alpha}, group, history.Insertion{Neighbor: bravo}); err == nil {
 		t.Fatal("stale neighbor was accepted")
 	}
 
@@ -362,7 +367,7 @@ func TestManualOrderRejectsStaleSelectionAndNeighbor(t *testing.T) {
 	if err := store.Revoke(current.File, current.Link.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.ReorderFilesWithUndo([]history.Summary{alpha}, group, history.Insertion{Neighbor: charlie, After: true}); !errors.Is(err, history.ErrGroupMemberChanged) {
+	if _, err := store.InsertFilesWithUndo([]history.Summary{alpha}, group, history.Insertion{Neighbor: charlie, After: true}); !errors.Is(err, history.ErrGroupMemberChanged) {
 		t.Fatalf("stale selection error = %v", err)
 	}
 }
@@ -400,7 +405,7 @@ func TestManualOrderSaveFailureLeavesOrderUnchanged(t *testing.T) {
 	alpha := summaryByName(t, store, "alpha")
 	charlie := summaryByName(t, store, "charlie")
 	restore := blockOrderSave(t, path)
-	if undo, err := store.ReorderFilesWithUndo([]history.Summary{alpha}, group, history.Insertion{Neighbor: charlie, After: true}); err == nil || undo != nil {
+	if undo, err := store.InsertFilesWithUndo([]history.Summary{alpha}, group, history.Insertion{Neighbor: charlie, After: true}); err == nil || undo != nil {
 		t.Fatalf("failed reorder = %v, %v", err, undo)
 	}
 	requireManualNames(t, store, group.ID, "alpha", "bravo", "charlie")
@@ -443,7 +448,7 @@ func TestManualOrderUndoSaveFailureCanRetry(t *testing.T) {
 	}
 	alpha := summaryByName(t, store, "alpha")
 	charlie := summaryByName(t, store, "charlie")
-	undo, err := store.ReorderFilesWithUndo([]history.Summary{alpha}, group, history.Insertion{Neighbor: charlie, After: true})
+	undo, err := store.InsertFilesWithUndo([]history.Summary{alpha}, group, history.Insertion{Neighbor: charlie, After: true})
 	if err != nil || undo == nil {
 		t.Fatalf("reorder = %v, %v", err, undo)
 	}
@@ -489,5 +494,200 @@ func TestManualOrderImportAppendsNewMemberAndRemountKeepsPosition(t *testing.T) 
 	got, ok := store.Lookup(remounted.Path)
 	if !ok || got.Position != position {
 		t.Fatalf("remount lost position: %+v, want %d", got, position)
+	}
+}
+
+func TestInsertFilesWithUndoAcrossGroupsPreservesTargetSelectionAndRestores(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "history.json")
+	store := open(t, path)
+	manualFiles(t, store, "alpha", "bravo", "charlie", "delta", "echo", "foxtrot")
+	first, err := store.CreateGroup("A", []history.Summary{summaryByName(t, store, "alpha"), summaryByName(t, store, "bravo")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	target, err := store.CreateGroup("B", []history.Summary{
+		summaryByName(t, store, "charlie"),
+		summaryByName(t, store, "delta"),
+		summaryByName(t, store, "echo"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetManualOrder(true); err != nil {
+		t.Fatal(err)
+	}
+	requireManualNames(t, store, first.ID, "alpha", "bravo")
+	requireManualNames(t, store, target.ID, "charlie", "delta", "echo")
+	requireManualNames(t, store, "", "foxtrot")
+
+	before := manualSnapshots(store.Catalog().Files)
+	selection := []history.Summary{
+		before["foxtrot"], before["echo"], before["bravo"], before["charlie"], before["alpha"],
+	}
+	undo, err := store.InsertFilesWithUndo(selection, target, history.Insertion{Neighbor: before["delta"]})
+	if err != nil || undo == nil {
+		t.Fatalf("cross-section insertion = %v, %v", err, undo)
+	}
+	requireManualNames(t, store, first.ID)
+	requireManualNames(t, store, target.ID, "charlie", "alpha", "bravo", "foxtrot", "delta", "echo")
+	requireManualNames(t, store, "")
+
+	changes := undo.Changes()
+	changedNames := make([]string, 0, len(changes))
+	for _, change := range changes {
+		changedNames = append(changedNames, change.Current.File.Name)
+		if change.Current.Membership.GroupID != target.ID {
+			t.Fatalf("moved file has wrong target: %+v", change)
+		}
+	}
+	slices.Sort(changedNames)
+	if want := []string{"alpha", "bravo", "foxtrot"}; !slices.Equal(changedNames, want) {
+		t.Fatalf("membership changes = %v, want %v", changedNames, want)
+	}
+	for name, want := range before {
+		got := summaryByName(t, store, name)
+		if want.Membership.GroupID == target.ID && got.Membership != want.Membership {
+			t.Fatalf("target member %q changed access: before=%+v after=%+v", name, want, got)
+		}
+		if got.Link != want.Link {
+			t.Fatalf("insertion changed direct link for %q: before=%+v after=%+v", name, want.Link, got.Link)
+		}
+	}
+
+	reopened := open(t, path)
+	requireManualNames(t, reopened, target.ID, "charlie", "alpha", "bravo", "foxtrot", "delta", "echo")
+	if err := store.UndoMove(undo); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range before {
+		got := summaryByName(t, store, name)
+		if got.Position != want.Position || got.Membership.GroupID != want.Membership.GroupID || got.Link != want.Link {
+			t.Fatalf("undo did not restore %q: before=%+v after=%+v", name, want, got)
+		}
+	}
+	reopened = open(t, path)
+	requireManualNames(t, reopened, first.ID, "alpha", "bravo")
+	requireManualNames(t, reopened, target.ID, "charlie", "delta", "echo")
+	requireManualNames(t, reopened, "", "foxtrot")
+}
+
+func TestInsertFilesWithUndoIntoUngroupedAtAnchor(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "history.json")
+	store := open(t, path)
+	manualFiles(t, store, "alpha", "bravo", "charlie", "delta", "echo")
+	first, err := store.CreateGroup("A", []history.Summary{summaryByName(t, store, "alpha")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := store.CreateGroup("B", []history.Summary{summaryByName(t, store, "bravo")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetManualOrder(true); err != nil {
+		t.Fatal(err)
+	}
+	requireManualNames(t, store, "", "charlie", "delta", "echo")
+
+	beforeCatalog := store.Catalog()
+	before := manualSnapshots(beforeCatalog.Files)
+	// A selected anchor cancels the whole operation, including its outside
+	// members, and must not consume a revision or undo slot.
+	revision := store.Revision()
+	if undo, err := store.InsertFilesWithUndo(
+		[]history.Summary{before["charlie"], before["bravo"], before["alpha"]}, history.Group{},
+		history.Insertion{Neighbor: before["charlie"]},
+	); err != nil || undo != nil {
+		t.Fatalf("selected anchor insertion = %v, %v", err, undo)
+	}
+	if store.Revision() != revision || !slices.Equal(store.Catalog().Files, beforeCatalog.Files) {
+		t.Fatal("selected anchor changed the catalog")
+	}
+
+	selection := []history.Summary{before["echo"], before["bravo"], before["alpha"]}
+	undo, err := store.InsertFilesWithUndo(selection, history.Group{}, history.Insertion{Neighbor: before["charlie"], After: true})
+	if err != nil || undo == nil {
+		t.Fatalf("ungrouped insertion = %v, %v", err, undo)
+	}
+	requireManualNames(t, store, first.ID)
+	requireManualNames(t, store, second.ID)
+	requireManualNames(t, store, "", "charlie", "alpha", "bravo", "delta", "echo")
+	if changes := undo.Changes(); len(changes) != 2 {
+		t.Fatalf("ungrouped membership changes = %+v", changes)
+	}
+	if got := summaryByName(t, store, "echo"); got.Membership != before["echo"].Membership || got.Link != before["echo"].Link {
+		t.Fatalf("selected loose file changed access: %+v", got)
+	}
+
+	reopened := open(t, path)
+	requireManualNames(t, reopened, "", "charlie", "alpha", "bravo", "delta", "echo")
+	if err := store.UndoMove(undo); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range before {
+		got := summaryByName(t, store, name)
+		if got.Position != want.Position || got.Membership.GroupID != want.Membership.GroupID || got.Link != want.Link {
+			t.Fatalf("ungrouped undo did not restore %q: before=%+v after=%+v", name, want, got)
+		}
+	}
+}
+
+func TestInsertFilesRejectsRepositionedNeighbor(t *testing.T) {
+	store := open(t, "")
+	manualFiles(t, store, "a", "b", "c")
+	group, err := store.CreateGroup("Target", []history.Summary{summaryByName(t, store, "a"), summaryByName(t, store, "b")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetManualOrder(true); err != nil {
+		t.Fatal(err)
+	}
+	before := manualSnapshots(store.Catalog().Files)
+	at := history.Insertion{Neighbor: before["b"], After: true}
+	reorder, err := store.InsertFilesWithUndo([]history.Summary{before["a"]}, group, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rev := store.Revision()
+	if undo, err := store.InsertFilesWithUndo([]history.Summary{before["c"]}, group, at); !errors.Is(err, history.ErrGroupMemberChanged) || undo != nil {
+		t.Fatalf("accepted a stale position: %v, %v", undo, err)
+	}
+	if store.Revision() != rev {
+		t.Fatal("stale placement changed the catalog")
+	}
+	if err := store.UndoMove(reorder); err != nil {
+		t.Fatalf("rejected insertion discarded prior undo: %v", err)
+	}
+}
+
+func TestInsertFilesWithUndoSaveFailureIsAtomicAcrossSections(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "history.json")
+	store := open(t, path)
+	manualFiles(t, store, "alpha", "bravo", "charlie", "delta")
+	if _, err := store.CreateGroup("A", []history.Summary{summaryByName(t, store, "alpha")}); err != nil {
+		t.Fatal(err)
+	}
+	target, err := store.CreateGroup("B", []history.Summary{summaryByName(t, store, "bravo"), summaryByName(t, store, "charlie")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetManualOrder(true); err != nil {
+		t.Fatal(err)
+	}
+	before := store.Catalog()
+	selection := []history.Summary{summaryByName(t, store, "delta"), summaryByName(t, store, "bravo"), summaryByName(t, store, "alpha")}
+	anchor := summaryByName(t, store, "charlie")
+	restore := blockOrderSave(t, path)
+	undo, err := store.InsertFilesWithUndo(selection, target, history.Insertion{Neighbor: anchor})
+	if err == nil || undo != nil {
+		t.Fatalf("failed cross-section insertion = %v, %v", err, undo)
+	}
+	got := store.Catalog()
+	if !slices.Equal(got.Groups, before.Groups) || !slices.Equal(got.Files, before.Files) || got.ManualOrder != before.ManualOrder {
+		t.Fatalf("failed insertion changed catalog: before=%+v after=%+v", before, got)
+	}
+	restore()
+	reopened := open(t, path).Catalog()
+	if !slices.Equal(reopened.Groups, before.Groups) || !slices.Equal(reopened.Files, before.Files) || reopened.ManualOrder != before.ManualOrder {
+		t.Fatalf("failed insertion changed persisted catalog: before=%+v after=%+v", before, reopened)
 	}
 }

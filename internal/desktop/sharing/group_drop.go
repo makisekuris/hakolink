@@ -14,8 +14,6 @@ type groupDropArea struct {
 	group history.Group
 }
 
-type groupDropAreas []groupDropArea
-
 func (v View) groupDropArea(shell ui.Element, group history.Group) {
 	if v.drag != nil {
 		v.drag.areas = append(v.drag.areas, groupDropArea{shell: shell, group: group})
@@ -24,11 +22,24 @@ func (v View) groupDropArea(shell ui.Element, group history.Group) {
 
 // A hit on one member highlights every visible slice, even when the header
 // has scrolled away. Color changes leave the list's hit geometry intact.
-func (areas groupDropAreas) highlight(t *ui.Theme, id string) {
+func (d *dragFrame) highlight(t *ui.Theme, id string, inserting bool) {
 	accent := components.ButtonColors(t, components.TransferAdd).Fill
-	for _, area := range areas {
+	border, tint := accent, t.SurfaceHover.Mix(accent, .16)
+	if inserting {
+		border, tint = t.Border.Mix(accent, .55), t.SurfaceHover.Mix(accent, .07)
+		// The entire list and the toolbar also accept ungrouping. Neither
+		// represents a specific position among loose files.
+		if id == "" {
+			tint = components.CardBackground(t).Mix(accent, .06)
+			for _, row := range d.loose {
+				row.BorderColor(border).Background(tint)
+			}
+			return
+		}
+	}
+	for _, area := range d.areas {
 		if area.group.ID == id {
-			area.shell.BorderColor(accent).Background(t.SurfaceHover.Mix(accent, .16))
+			area.shell.BorderColor(border).Background(tint)
 		}
 	}
 }
@@ -45,7 +56,7 @@ func (v View) externalDrop(c *ui.Context, zone ui.Element, hint *string) {
 				continue
 			}
 			if area.shell.FileDragOver() {
-				v.drag.areas.highlight(c.Theme(), area.group.ID)
+				v.drag.highlight(c.Theme(), area.group.ID, false)
 				next = "＋ 添加到「" + area.group.Name + "」"
 			}
 			if dropped := area.shell.DroppedFiles(); len(dropped) > 0 {

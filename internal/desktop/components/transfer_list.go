@@ -6,6 +6,9 @@ import "github.com/egoist/mygo/ui"
 // uses the same inset, so its first action starts at the card border.
 const ListInset = 6
 
+// TransferCardGap is also the space for a manual ordering insertion line.
+const TransferCardGap = 8
+
 type TransferListOptions struct {
 	Label, ToolbarLabel, EmptyHint string
 	AddLabel, AddTooltip           string
@@ -38,7 +41,7 @@ func TransferList(c *ui.Context, state *ui.ListState, count int, options Transfe
 	}
 	ui.Toolbar(c, actions).Label(options.ToolbarLabel).Orientation(ui.Horizontal).
 		Gap(8).Padding(0, ListInset).Margin(0, 0, 8).Shrink(0)
-	var gap float32 = 8
+	var gap float32 = TransferCardGap
 	if options.Joined {
 		gap = 0
 	}

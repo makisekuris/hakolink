@@ -89,7 +89,7 @@ func sortManualSummaries(rows []Summary, groups []Group) {
 }
 
 // A selection may span folded groups. Ignore the order in which its
-// checkboxes were clicked and append the files in desktop display order.
+// checkboxes were clicked and move the files in desktop display order.
 func (s *Store) sortEntriesForMoveLocked(entries []*fileHistory) {
 	if s.manualOrder == nil {
 		return
@@ -113,10 +113,9 @@ func (s *Store) sortEntriesForMoveLocked(entries []*fileHistory) {
 	})
 }
 
-// ReorderFilesWithUndo moves a block within one section. Reuse the positions
-// already occupied by the section so unrelated files keep their exact position
-// even when previous removals left gaps.
-func (s *Store) ReorderFilesWithUndo(selection []Summary, target Group, at Insertion) (*MoveUndo, error) {
+// InsertFilesWithUndo reorders a block within one section. If the selection
+// spans sections, only incoming files move to the chosen edge.
+func (s *Store) InsertFilesWithUndo(selection []Summary, target Group, at Insertion) (*MoveUndo, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.manualOrderLocked() {
@@ -136,15 +135,23 @@ func (s *Store) ReorderFilesWithUndo(selection []Summary, target Group, at Inser
 		return nil, ErrGroupMemberChanged
 	}
 	picked := make(map[*fileHistory]bool, len(selected))
+	block := selected[:0]
 	for _, entry := range selected {
-		if entry.Membership.GroupID != target.ID {
-			return nil, ErrGroupMemberChanged
+		if entry == neighbor {
+			return nil, nil
 		}
-		picked[entry] = true
+		if entry.Membership.GroupID == target.ID {
+			picked[entry] = true
+		} else {
+			block = append(block, entry)
+		}
 	}
-	if picked[neighbor] {
-		return nil, nil
+	incoming := len(block)
+	first, err := s.nextPositionLocked(target.ID, incoming)
+	if err != nil {
+		return nil, err
 	}
+	s.sortEntriesForMoveLocked(block)
 
 	var section []*fileHistory
 	for _, entry := range s.files {
@@ -153,10 +160,12 @@ func (s *Store) ReorderFilesWithUndo(selection []Summary, target Group, at Inser
 		}
 	}
 	slices.SortFunc(section, func(a, b *fileHistory) int { return cmp.Compare(a.Position, b.Position) })
-	ordered := make([]*fileHistory, 0, len(section))
-	block := selected[:0]
+
+	// Extract local rows only for a pure reorder. During a cross-section
+	// move even checked members of the destination retain their relative order.
+	ordered := make([]*fileHistory, 0, len(section)+incoming)
 	for _, entry := range section {
-		if picked[entry] {
+		if incoming == 0 && picked[entry] {
 			block = append(block, entry)
 		} else {
 			ordered = append(ordered, entry)
@@ -167,11 +176,20 @@ func (s *Store) ReorderFilesWithUndo(selection []Summary, target Group, at Inser
 		index++
 	}
 	ordered = slices.Insert(ordered, index, block...)
+	// Reuse the section's slots, including any gaps left by removals.
+	// Extend the tail only by the number of incoming files.
 	var edits []placement
 	for i, entry := range ordered {
-		if entry != section[i] {
-			edits = append(edits, placement{entry, target.ID, section[i].Position})
+		var position uint64
+		if i < len(section) {
+			if entry == section[i] {
+				continue
+			}
+			position = section[i].Position
+		} else {
+			position = first + uint64(i-len(section))
 		}
+		edits = append(edits, placement{entry, target.ID, position})
 	}
 	return s.saveMoveLocked(edits)
 }

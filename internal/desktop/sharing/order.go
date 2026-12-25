@@ -53,7 +53,7 @@ func (v View) orderActions(c *ui.Context, m *ui.Menu, card listRow, picked selec
 }
 
 func (v View) reorderFiles(c *ui.Context, picked selection, group history.Group, at history.Insertion) {
-	undo, err := v.History.ReorderFilesWithUndo(picked.files(), group, at)
+	undo, err := v.History.InsertFilesWithUndo(picked.files(), group, at)
 	if err != nil {
 		v.Report("无法调整文件顺序", err.Error())
 		return

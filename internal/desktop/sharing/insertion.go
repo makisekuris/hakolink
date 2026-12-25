@@ -1,6 +1,8 @@
 package sharing
 
 import (
+	"fmt"
+
 	"github.com/egoist/mygo/ui"
 
 	"hakolink/internal/desktop/components"
@@ -13,19 +15,64 @@ const (
 	noDrop dropAction = iota
 	keepPosition
 	changeSection
-	insertAtCard
+	reorderSection
 )
 
 type dragHover struct {
 	source draggedPath
 	target history.Group
 	action dropAction
-	insert history.Insertion
+	insert history.Insertion // Zero for a section drop without a card edge.
 }
 
-// A section can receive any internal move. Only file cards also have an
-// insertion edge. Resolve it again on release, even without a hover frame.
-func (v View) dragTarget(c *ui.Context, element ui.Element, group history.Group, card *listRow) {
+// Compare hovers by value between frames. A pending move may keep its
+// insertion after the pointer and the list have both moved on.
+func (h *dragHover) insertion() *history.Insertion {
+	if h.insert.Neighbor.File.Path == "" {
+		return nil
+	}
+	return &h.insert
+}
+
+func insertionHint(at history.Insertion) string {
+	side := "前面"
+	if at.After {
+		side = "后面"
+	}
+	return fmt.Sprintf("放在「%s」%s", at.Neighbor.File.Name, side)
+}
+
+// Only the current frame owns the element. Preserve the saved neighbor,
+// never the element or a virtual row index, through access confirmation.
+type cardEdge struct {
+	card    ui.Element
+	at      history.Insertion
+	allowed bool
+}
+
+// A line occupies the space between cards. Keep that space droppable,
+// preferring an unselected neighbor when both cards touch the same gap.
+func (v View) cardInsertion(card ui.Element, row listRow) {
+	x, y, _ := card.PointerPosition()
+	b := card.Bounds()
+	if x < 0 || x >= b.W || y < -components.TransferCardGap || y >= b.H+components.TransferCardGap {
+		return
+	}
+	if (y < 0 || y >= b.H) && v.drag.edge.allowed {
+		return
+	}
+	after := y >= b.H/2
+	neighbor := v.saved[row.members[row.index].Path]
+	v.drag.edge = cardEdge{
+		card:    card,
+		at:      history.Insertion{Neighbor: *neighbor, After: after},
+		allowed: row.canInsert(v.drag.picked, after),
+	}
+}
+
+// Let MyGo resolve the section first. Only the list and group shells can
+// use a card edge. A toolbar drop must ignore rows scrolled underneath it.
+func (v View) dragTarget(c *ui.Context, element ui.Element, group history.Group) {
 	d := v.drag
 	over := d.accepts(ui.DragOver[draggedPath](element))
 	dropped := d.accepts(ui.Drop[draggedPath](element))
@@ -33,32 +80,30 @@ func (v View) dragTarget(c *ui.Context, element ui.Element, group history.Group,
 		return
 	}
 	hit := dragHover{source: d.pressed, target: group, action: keepPosition}
-	if !d.picked.allIn(group.ID) {
-		hit.action = changeSection
-	} else if card != nil {
-		if at, ok := v.cardInsertion(element, *card); ok {
-			hit.action, hit.insert = insertAtCard, at
+	edge := &d.edge
+	atCard := edge.card.Valid() && edge.at.Neighbor.Membership.GroupID == group.ID &&
+		(group.ID != "" || element.ID() == c.Resolve(v.list.Handle).ID())
+	// A selected card consumes the drop even for mixed selections. Never
+	// turn a blocked edge into an append to the containing section.
+	if !atCard || edge.allowed {
+		if atCard {
+			hit.insert = edge.at
+		}
+		if !d.picked.allIn(group.ID) {
+			hit.action = changeSection
+		} else if atCard {
+			hit.action = reorderSection
 		}
 	}
 	if over {
 		d.next = hit
-		if hit.action == insertAtCard {
-			insertionLine(c, element, hit.insert.After)
+		if hit.insertion() != nil {
+			insertionLine(c, edge.card, hit.insert.After)
 		}
 	}
 	if dropped {
 		d.drop = hit
 	}
-}
-
-func (v View) cardInsertion(card ui.Element, row listRow) (history.Insertion, bool) {
-	_, y, _ := card.PointerPosition()
-	after := y >= card.Bounds().H/2
-	if !row.canInsert(v.drag.picked, after) {
-		return history.Insertion{}, false
-	}
-	neighbor := v.saved[row.members[row.index].Path]
-	return history.Insertion{Neighbor: *neighbor, After: after}, true
 }
 
 // The order is unchanged if the picked block already sits against this
@@ -86,7 +131,7 @@ func (r listRow) canInsert(picked selection, after bool) bool {
 // the line to the card also keeps it aligned during edge scrolling.
 func insertionLine(c *ui.Context, card ui.Element, after bool) {
 	// Center a two-DIP line in the eight-DIP gap beyond the card border.
-	const offset = -6
+	const offset = -components.TransferCardGap/2 - 2
 	accent := components.ButtonColors(c.Theme(), components.TransferAdd).Fill
 	card.Children(func() {
 		line := ui.Box(c.Key("insertion-line")).Absolute().Left(3).Right(3).Height(2).

@@ -30,6 +30,7 @@ type groupEdit struct {
 	group               history.Group
 	name, target, issue string
 	picked              selection
+	insert              *history.Insertion
 	undo                *undoPrompt
 	list                ui.ListState
 }
@@ -223,7 +224,7 @@ func (v View) saveGroup(c *ui.Context, files []share.Share) {
 		target.ID = d.target
 		err = v.History.MoveFiles(d.picked.files(), target.ID)
 	case confirmDrop:
-		err = v.commitDrop(c, d.picked, target, v.moveImpact(files, d.picked, target.ID))
+		err = v.commitDrop(c, d.picked, target, d.insert, v.moveImpact(files, d.picked, target.ID))
 	case confirmUndo:
 		err = v.History.UndoMove(d.undo.token)
 	case dissolveGroup:
