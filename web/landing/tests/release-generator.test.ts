@@ -2,20 +2,27 @@
 import { spawnSync } from 'node:child_process'
 import { basename } from 'node:path'
 import { expect, it } from 'vitest'
-import { downloadManifest } from '@/lib/releases'
+import { downloadManifest, type PackageKind } from '@/lib/releases'
 
-function release(version: string, publishedAt = '2026-01-01T00:00:00Z') {
-  return {
-    tag_name: version,
-    draft: false,
-    prerelease: version.includes('-'),
-    published_at: publishedAt,
-    assets: Object.values(downloadManifest(version)).map((url) => ({
+function release(
+  version: string,
+  publishedAt = '2026-01-01T00:00:00Z',
+  kinds: PackageKind[] = ['legacy'],
+) {
+  const assets = kinds.flatMap((kind) =>
+    Object.values(downloadManifest(version, kind)).map((url) => ({
       name: basename(url),
       browser_download_url: url,
       size: 1,
       state: 'uploaded',
     })),
+  )
+  return {
+    tag_name: version,
+    draft: false,
+    prerelease: version.includes('-'),
+    published_at: publishedAt,
+    assets,
   }
 }
 
@@ -48,6 +55,20 @@ it('chooses the most recently published release, including prereleases, and igno
   })
 })
 
+it('publishes current GUI and CLI packages together', () => {
+  const current = release('v1.2.3', '2026-02-01T00:00:00Z', ['desktop', 'cli'])
+  const result = run([current])
+
+  expect(result.status).toBe(0)
+  expect(JSON.parse(result.stdout)).toEqual({
+    version: current.tag_name,
+    prerelease: false,
+    publishedAt: current.published_at,
+    downloads: downloadManifest(current.tag_name, 'desktop'),
+    cliDownloads: downloadManifest(current.tag_name, 'cli'),
+  })
+})
+
 it('publishes a stable version and skips SHA256SUMS', () => {
   const stable = release('v1.2.3')
   const result = run([{ ...stable, assets: [...stable.assets, { name: 'SHA256SUMS' }] }])
@@ -59,6 +80,26 @@ it('refuses an incomplete release even when an older version has all six package
   const latest = release('v1.2.3', '2026-02-01T00:00:00Z')
   latest.assets.pop()
   expectFailure([latest, release('v1.2.2')], 'v1.2.3 is missing asset')
+})
+
+it('refuses mixed, duplicate and partial current package sets', () => {
+  const mixed = release('v1.2.3', '2026-02-01T00:00:00Z', ['desktop', 'cli'])
+  const legacyURL = downloadManifest('v1.2.3', 'legacy')['darwin-amd64']
+  mixed.assets.push({
+    name: basename(legacyURL),
+    browser_download_url: legacyURL,
+    size: 1,
+    state: 'uploaded',
+  })
+  expectFailure([mixed], 'mixes legacy')
+
+  const duplicate = release('v1.2.3')
+  duplicate.assets.push({ ...duplicate.assets[0] })
+  expectFailure([duplicate], 'duplicate asset')
+
+  const partial = release('v1.2.3', '2026-02-01T00:00:00Z', ['desktop', 'cli'])
+  partial.assets = partial.assets.filter((asset) => !asset.name.startsWith('hako-'))
+  expectFailure([partial], 'missing asset hako-')
 })
 
 it.each([

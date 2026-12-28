@@ -42,24 +42,24 @@ jobs:
         with:
           ref: main
           persist-credentials: false
-      # A queued release can supersede a pending push. In that case build the new page too.
-      - name: Identify the homepage sources
-        id: source
-        env:
-          SOURCE: ${{ hashFiles('web/landing/**', 'assets/Web/**', 'assets/App/Desktop/**', '.github/workflows/pages.yml') }}
-        run: |
-          test -n "$SOURCE"
-          echo "artifact=github-pages-$SOURCE" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
           package-manager-cache: false
-      - name: Verify published desktop packages
+      - name: Verify published packages and identify the static site
+        id: source
         env:
+          SOURCE: ${{ hashFiles('web/landing/**', 'assets/Web/**', 'assets/App/Desktop/**', '.github/workflows/pages.yml') }}
           GH_TOKEN: ${{ github.token }}
         run: |
+          test -n "$SOURCE"
           gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
             jq 'add' | node scripts/release.ts > "$RUNNER_TEMP/release.json"
+
+          # Rebuild the static links when the release first includes the CLI.
+          cli=$(jq -r 'has("cliDownloads")' "$RUNNER_TEMP/release.json")
+          echo "cli=$cli" >> "$GITHUB_OUTPUT"
+          echo "artifact=github-pages-$SOURCE-cli-$cli" >> "$GITHUB_OUTPUT"
 
       - name: Find the last successful Pages deployment
         id: previous
@@ -106,7 +106,9 @@ jobs:
           pnpm lint
           pnpm format:check
           pnpm test
-          VITE_RELEASE_TAG="$(jq -er '.version' "$RUNNER_TEMP/release.json")" pnpm build
+          export VITE_RELEASE_TAG
+          VITE_RELEASE_TAG=$(jq -er '.version' "$RUNNER_TEMP/release.json")
+          VITE_RELEASE_CLI="${{ steps.source.outputs.cli }}" pnpm build
 
       - name: Include the verified release in the site
         run: |

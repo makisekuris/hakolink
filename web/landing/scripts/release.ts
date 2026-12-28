@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { basename } from 'node:path'
-import { downloadManifest, parseRelease } from '../src/lib/releases.ts'
+import { parseRelease, releaseDownloads } from '../src/lib/releases.ts'
 
 type JsonObject = Record<string, unknown>
 
@@ -36,16 +36,34 @@ function createManifest(release: JsonObject) {
   if (!Array.isArray(release.assets))
     throw new Error(`Release ${version} is missing its assets array.`)
 
+  const assets = new Map<string, JsonObject>()
+  for (const asset of release.assets) {
+    if (!isObject(asset) || typeof asset.name !== 'string') continue
+    if (assets.has(asset.name))
+      throw new Error(`Release ${version} has duplicate asset ${asset.name}.`)
+    assets.set(asset.name, asset)
+  }
+  const legacy = releaseDownloads(version, false)
+  const current = releaseDownloads(version, true)
+  const hasPackage = (urls: Record<string, string>) =>
+    Object.values(urls).some((url) => assets.has(basename(url)))
+  const useCurrent = hasPackage(current.downloads) || hasPackage(current.cliDownloads ?? {})
+  if (useCurrent && hasPackage(legacy.downloads)) {
+    throw new Error(`Release ${version} mixes legacy and current package names.`)
+  }
+
   const manifest = parseRelease({
     version,
     prerelease: release.prerelease,
     publishedAt: release.published_at,
-    downloads: downloadManifest(version),
+    ...(useCurrent ? current : legacy),
   })
-  const assets = release.assets.filter(isObject)
-  for (const url of Object.values(manifest.downloads)) {
+  for (const url of [
+    ...Object.values(manifest.downloads),
+    ...Object.values(manifest.cliDownloads ?? {}),
+  ]) {
     const name = basename(url)
-    const asset = assets.find((candidate) => candidate.name === name)
+    const asset = assets.get(name)
     if (!asset) throw new Error(`Release ${version} is missing asset ${name}.`)
     if (asset.state !== 'uploaded') throw new Error(`Release asset ${name} is not uploaded.`)
     if (typeof asset.size !== 'number' || !Number.isSafeInteger(asset.size) || asset.size <= 0) {

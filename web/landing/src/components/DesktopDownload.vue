@@ -8,7 +8,7 @@ import { useLocale, useSiteRoot } from '@/i18n/locale'
 import { downloadCopy } from '@/i18n/download'
 import {
   appleSilicon,
-  downloadManifest,
+  releaseDownloads,
   parseRelease,
   platforms,
   publishedTag,
@@ -23,13 +23,14 @@ const root = useSiteRoot()
 const copy = downloadCopy[locale]
 const desktop = shallowRef<DesktopMatch>()
 const staticVersion = import.meta.env.VITE_RELEASE_TAG || publishedTag
+const staticHasCli = import.meta.env.VITE_RELEASE_CLI === 'true'
 
-type DisplayRelease = Pick<ReleaseManifest, 'version' | 'prerelease' | 'downloads'>
+type DisplayRelease = Pick<ReleaseManifest, 'version' | 'prerelease' | 'downloads' | 'cliDownloads'>
 
 const release = shallowRef<DisplayRelease>({
   version: staticVersion,
   prerelease: staticVersion.includes('-'),
-  downloads: downloadManifest(staticVersion),
+  ...releaseDownloads(staticVersion, staticHasCli),
 })
 
 async function refreshRelease() {
@@ -79,7 +80,7 @@ function chipName(chip: string) {
         </div>
       </div>
 
-      <ul class="package-picker">
+      <ul class="package-picker desktop-package-picker">
         <li v-for="platform in platforms" :key="platform.id">
           <div class="platform-label">
             <h3>
@@ -114,6 +115,27 @@ function chipName(chip: string) {
           </a>
         </li>
       </ul>
+
+      <details v-if="release.cliDownloads" class="cli-downloads">
+        <summary>{{ copy.cliTitle }} · hako</summary>
+        <p>{{ copy.cliDescription }}</p>
+        <ul class="package-picker">
+          <li v-for="platform in platforms" :key="platform.id">
+            <div class="platform-label">
+              <h3>{{ platform.name }}</h3>
+            </div>
+            <a
+              v-for="[chip, arch] in platform.builds"
+              :key="arch"
+              :href="release.cliDownloads[`${platform.id}-${arch}`]"
+              :aria-label="copy.cliDownload(platform.name, chipName(chip))"
+            >
+              <span :class="{ 'font-bold': chip === appleSilicon }">{{ chipName(chip) }}</span>
+              <Download aria-hidden="true" />
+            </a>
+          </li>
+        </ul>
+      </details>
     </div>
   </section>
 </template>
@@ -127,7 +149,7 @@ function chipName(chip: string) {
   display: grid;
   grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
   align-items: center;
-  gap: clamp(2rem, 5vw, 5rem);
+  gap: 1rem clamp(2rem, 5vw, 5rem);
   padding-block: var(--section-space);
 }
 
@@ -163,6 +185,31 @@ function chipName(chip: string) {
 
 .package-picker {
   container-type: inline-size;
+}
+
+.cli-downloads {
+  grid-column: 1 / -1;
+  margin-block-start: 0.5rem;
+  padding-block-start: 1rem;
+  border-block-start: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
+}
+
+.cli-downloads summary {
+  cursor: pointer;
+  color: var(--copper-on-tint);
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.cli-downloads summary:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+}
+
+.cli-downloads > p {
+  margin-block: 0.55rem 0.25rem;
+  color: var(--muted);
+  font-size: 0.9rem;
 }
 
 .package-picker li {

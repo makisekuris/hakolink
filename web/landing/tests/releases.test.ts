@@ -13,6 +13,17 @@ function manifest(overrides: Record<string, unknown> = {}) {
   }
 }
 
+function currentManifest(overrides: Record<string, unknown> = {}) {
+  return {
+    version,
+    prerelease: true,
+    publishedAt: '2026-01-02T03:04:05Z',
+    downloads: downloadManifest(version, 'desktop'),
+    cliDownloads: downloadManifest(version, 'cli'),
+    ...overrides,
+  }
+}
+
 describe('release manifest contract', () => {
   it('builds the six release archive URLs from a version', () => {
     expect(downloadUrl('v1.2.3', 'darwin', 'arm64')).toBe(
@@ -20,6 +31,15 @@ describe('release manifest contract', () => {
     )
     expect(downloadUrl('v1.2.3', 'linux', 'amd64')).toBe(
       'https://github.com/makisekuris/hakolink/releases/download/v1.2.3/hakolink-v1.2.3-desktop-linux-amd64.tar.gz',
+    )
+    expect(downloadUrl('v1.2.3', 'darwin', 'arm64', 'desktop')).toBe(
+      'https://github.com/makisekuris/hakolink/releases/download/v1.2.3/hakolink-v1.2.3-darwin-arm64.zip',
+    )
+    expect(downloadUrl('v1.2.3', 'darwin', 'arm64', 'cli')).toBe(
+      'https://github.com/makisekuris/hakolink/releases/download/v1.2.3/hako-v1.2.3-darwin-arm64.tar.gz',
+    )
+    expect(downloadUrl('v1.2.3', 'windows', 'amd64', 'cli')).toBe(
+      'https://github.com/makisekuris/hakolink/releases/download/v1.2.3/hako-v1.2.3-windows-amd64.zip',
     )
     expect(Object.keys(downloadManifest(version))).toHaveLength(6)
   })
@@ -30,6 +50,11 @@ describe('release manifest contract', () => {
     expect(parseRelease(manifest({ publishedAt: '2026-01-02T03:04:05.123Z' })).publishedAt).toBe(
       '2026-01-02T03:04:05.123Z',
     )
+  })
+
+  it('accepts a current GUI and CLI manifest', () => {
+    const input = currentManifest()
+    expect(parseRelease(input)).toEqual(input)
   })
 
   it.each([
@@ -53,6 +78,15 @@ describe('release manifest contract', () => {
       downloads: {
         ...downloadManifest(version),
         'darwin-arm64': 'https://example.test/untrusted.zip',
+      },
+    }),
+    manifest({ cliDownloads: downloadManifest(version, 'cli') }),
+    currentManifest({ cliDownloads: undefined }),
+    currentManifest({ cliDownloads: null }),
+    currentManifest({
+      cliDownloads: {
+        ...downloadManifest(version, 'cli'),
+        'linux-amd64': 'https://example.test/hako.tar.gz',
       },
     }),
   ])('rejects malformed or untrusted input: %j', (input) => {

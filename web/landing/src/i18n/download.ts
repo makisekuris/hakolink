@@ -4,6 +4,9 @@ export type DownloadCopy = {
   title: string
   prerelease: string
   allReleases: string
+  cliTitle: string
+  cliDescription: string
+  cliDownload: (platform: string, chip: string) => string
   currentSystem: string
   recommended: string
   download: (platform: string, chip: string) => string
@@ -22,6 +25,9 @@ export const downloadCopy: Record<Locale, DownloadCopy> = {
     title: 'Download HakoLink',
     prerelease: 'preview',
     allReleases: 'All releases',
+    cliTitle: 'Command-line interface',
+    cliDescription: 'Run hako from your terminal or scripts.',
+    cliDownload: (platform, chip) => `Download CLI for ${platform} ${chip}`,
     currentSystem: 'Current system',
     recommended: 'Recommended',
     download: (platform, chip) => `Download ${platform} ${chip} build`,
@@ -38,6 +44,9 @@ export const downloadCopy: Record<Locale, DownloadCopy> = {
     title: '下载 HakoLink',
     prerelease: '预览版',
     allReleases: '所有版本',
+    cliTitle: '命令行版本',
+    cliDescription: '在终端或脚本中运行 hako。',
+    cliDownload: (platform, chip) => `下载 ${platform} ${chip} 命令行版`,
     currentSystem: '当前系统',
     recommended: '推荐',
     download: (platform, chip) => `下载 ${platform} ${chip} 版`,
@@ -54,6 +63,9 @@ export const downloadCopy: Record<Locale, DownloadCopy> = {
     title: 'ダウンロード',
     prerelease: 'プレビュー版',
     allReleases: 'すべてのリリース',
+    cliTitle: 'コマンドライン版',
+    cliDescription: 'ターミナルやスクリプトから hako を実行できます。',
+    cliDownload: (platform, chip) => `${platform} ${chip}用 CLI をダウンロード`,
     currentSystem: '現在のシステム',
     recommended: 'おすすめ',
     download: (platform, chip) => `${platform} ${chip}版をダウンロード`,

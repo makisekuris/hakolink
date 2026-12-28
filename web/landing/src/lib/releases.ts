@@ -35,32 +35,56 @@ type Platform = (typeof platforms)[number]
 export type PlatformId = Platform['id']
 export type Architecture = Platform['builds'][number][1]
 type DownloadKey = `${PlatformId}-${Architecture}`
+export type PackageKind = 'legacy' | 'desktop' | 'cli'
 
 export type ReleaseManifest = {
   version: string
   prerelease: boolean
   publishedAt: string
   downloads: Record<DownloadKey, string>
+  cliDownloads?: Record<DownloadKey, string>
 }
 
 const releaseTagPattern =
   /^v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-(?:alpha|beta|rc)\.(?:0|[1-9][0-9]*))?$/
 
-export function downloadUrl(version: string, platform: PlatformId, arch: Architecture): string {
-  const extension = platform === 'linux' ? 'tar.gz' : 'zip'
-  const file = `hakolink-${version}-desktop-${platform}-${arch}.${extension}`
+export function downloadUrl(
+  version: string,
+  platform: PlatformId,
+  arch: Architecture,
+  kind: PackageKind = 'legacy',
+): string {
+  const zip = platform === 'windows' || (platform === 'darwin' && kind !== 'cli')
+  const extension = zip ? 'zip' : 'tar.gz'
+  const prefix = kind === 'cli' ? 'hako' : 'hakolink'
+  const middle = kind === 'legacy' ? '-desktop' : ''
+  const file = `${prefix}-${version}${middle}-${platform}-${arch}.${extension}`
   return `${releases}/download/${version}/${file}`
 }
 
-export function downloadManifest(version: string): Record<DownloadKey, string> {
+export function downloadManifest(
+  version: string,
+  kind: PackageKind = 'legacy',
+): Record<DownloadKey, string> {
   const downloads = {} as Record<DownloadKey, string>
   for (const platform of platforms) {
     for (const [, arch] of platform.builds) {
       const key: DownloadKey = `${platform.id}-${arch}`
-      downloads[key] = downloadUrl(version, platform.id, arch)
+      downloads[key] = downloadUrl(version, platform.id, arch, kind)
     }
   }
   return downloads
+}
+
+export function releaseDownloads(
+  version: string,
+  includeCli: boolean,
+): Pick<ReleaseManifest, 'downloads' | 'cliDownloads'> {
+  if (!includeCli) return { downloads: downloadManifest(version, 'legacy') }
+  return {
+    downloads: downloadManifest(version, 'desktop'),
+    cliDownloads: downloadManifest(version, 'cli'),
+  }
 }
 
 function isUtcIsoDate(value: string): boolean {
@@ -74,10 +98,22 @@ function invalidManifest(): never {
   throw new TypeError('Invalid release manifest')
 }
 
+function matchesDownloads(input: unknown, expected: ReleaseManifest['downloads']): boolean {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return false
+  const packages = Object.entries(expected)
+  return (
+    Object.keys(input).length === packages.length &&
+    packages.every(([key, url]) => (input as Record<string, unknown>)[key] === url)
+  )
+}
+
 export function parseRelease(value: unknown): ReleaseManifest {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) invalidManifest()
 
-  const { version, prerelease, publishedAt, downloads } = value as Record<string, unknown>
+  const { version, prerelease, publishedAt, downloads, cliDownloads } = value as Record<
+    string,
+    unknown
+  >
 
   if (
     typeof version !== 'string' ||
@@ -85,23 +121,17 @@ export function parseRelease(value: unknown): ReleaseManifest {
     typeof prerelease !== 'boolean' ||
     prerelease !== version.includes('-') ||
     typeof publishedAt !== 'string' ||
-    !isUtcIsoDate(publishedAt) ||
-    downloads === null ||
-    typeof downloads !== 'object' ||
-    Array.isArray(downloads)
+    !isUtcIsoDate(publishedAt)
   ) {
     invalidManifest()
   }
 
-  const inputDownloads = downloads as Record<string, unknown>
-  const expectedDownloads = downloadManifest(version)
-  const packages = Object.entries(expectedDownloads)
-  if (
-    Object.keys(inputDownloads).length !== packages.length ||
-    packages.some(([key, url]) => inputDownloads[key] !== url)
-  ) {
+  const expected = releaseDownloads(version, cliDownloads !== undefined)
+  if (!matchesDownloads(downloads, expected.downloads)) {
     throw new TypeError('Incomplete or unexpected desktop download URLs')
   }
-
-  return { version, prerelease, publishedAt, downloads: expectedDownloads }
+  if (expected.cliDownloads && !matchesDownloads(cliDownloads, expected.cliDownloads)) {
+    throw new TypeError('Incomplete or unexpected CLI download URLs')
+  }
+  return { version, prerelease, publishedAt, ...expected }
 }
