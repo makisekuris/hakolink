@@ -28,13 +28,13 @@ ifeq ($(GOOS),darwin)
 	CGO_ENABLED=0 GOOS=$(GOOS) GOARCH=$(GOARCH) $(GO) build -trimpath -o "$(MACOS_CONTENTS)/MacOS/hakolink" .
 else ifeq ($(GOOS),linux)
 	mkdir -p "$(LINUX_SHARE)/applications" "$(LINUX_ICONS)/scalable/apps" "$(LINUX_ICONS)/48x48/apps"
-	cp packaging/linux/hakolink-desktop.desktop "$(LINUX_SHARE)/applications/"
-	cp assets/App/Desktop/HakoLink-App-Light-Desktop.svg "$(LINUX_ICONS)/scalable/apps/hakolink-desktop.svg"
-	cp assets/App/Desktop/HakoLink-App-Light-Desktop-48.png "$(LINUX_ICONS)/48x48/apps/hakolink-desktop.png"
-	CGO_ENABLED=0 GOOS=$(GOOS) GOARCH=$(GOARCH) $(GO) build -trimpath -o "$(OUT)/hakolink-desktop" .
+	cp packaging/linux/hakolink.desktop "$(LINUX_SHARE)/applications/"
+	cp assets/App/Desktop/HakoLink-App-Light-Desktop.svg "$(LINUX_ICONS)/scalable/apps/hakolink.svg"
+	cp assets/App/Desktop/HakoLink-App-Light-Desktop-48.png "$(LINUX_ICONS)/48x48/apps/hakolink.png"
+	CGO_ENABLED=0 GOOS=$(GOOS) GOARCH=$(GOARCH) $(GO) build -trimpath -o "$(OUT)/hakolink" .
 else ifeq ($(GOOS),windows)
 	mkdir -p "$(OUT)"
-	CGO_ENABLED=0 GOOS=$(GOOS) GOARCH=$(GOARCH) $(GO) build -trimpath -ldflags="-H=windowsgui" -o "$(OUT)/hakolink-desktop.exe" .
+	CGO_ENABLED=0 GOOS=$(GOOS) GOARCH=$(GOARCH) $(GO) build -trimpath -ldflags="-H=windowsgui" -o "$(OUT)/hakolink.exe" .
 else
 	@echo "Desktop builds support GOOS=darwin, linux, or windows" >&2; exit 1
 endif

@@ -96,7 +96,7 @@ func TestPortableDataDirectoryInvalidEntry(t *testing.T) {
 			if err := tc.create(t, dir); err != nil {
 				t.Fatal(err)
 			}
-			got, err := portableDataDirectory(filepath.Join(root, "hakolink-desktop.exe"))
+			got, err := portableDataDirectory(filepath.Join(root, "hakolink.exe"))
 			if got != dir || err == nil || errors.Is(err, os.ErrNotExist) {
 				t.Fatalf("existing invalid entry: got (%q, %v), want %q and a directory error", got, err, dir)
 			}
@@ -114,7 +114,7 @@ func TestCheckDataDirectoryRequiresAbsolutePaths(t *testing.T) {
 			t.Errorf("accepted data directory %q", dir)
 		}
 	}
-	if dir, err := portableDataDirectory("hakolink-desktop.exe"); dir != "" || err == nil {
+	if dir, err := portableDataDirectory("hakolink.exe"); dir != "" || err == nil {
 		t.Fatalf("relative executable gave (%q, %v)", dir, err)
 	}
 }

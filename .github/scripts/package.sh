@@ -35,16 +35,16 @@ case "$target_os" in
     ditto -c -k --keepParent --norsrc "$build_dir/HakoLink.app" "$archive.zip"
     ;;
   linux)
-    require_file "$build_dir/hakolink-desktop"
-    require_file "$build_dir/share/applications/hakolink-desktop.desktop"
-    require_file "$build_dir/share/icons/hicolor/scalable/apps/hakolink-desktop.svg"
-    require_file "$build_dir/share/icons/hicolor/48x48/apps/hakolink-desktop.png"
-    COPYFILE_DISABLE=1 tar -czf "$archive.tar.gz" -C "$build_dir" hakolink-desktop share
+    require_file "$build_dir/hakolink"
+    require_file "$build_dir/share/applications/hakolink.desktop"
+    require_file "$build_dir/share/icons/hicolor/scalable/apps/hakolink.svg"
+    require_file "$build_dir/share/icons/hicolor/48x48/apps/hakolink.png"
+    COPYFILE_DISABLE=1 tar -czf "$archive.tar.gz" -C "$build_dir" hakolink share
     ;;
   windows)
     require_file "rsrc_windows_$target_arch.syso"
-    require_file "$build_dir/hakolink-desktop.exe"
-    zip -q -j "$archive.zip" "$build_dir/hakolink-desktop.exe"
+    require_file "$build_dir/hakolink.exe"
+    zip -q -j "$archive.zip" "$build_dir/hakolink.exe"
     ;;
   *)
     printf 'Unsupported desktop package platform: %s\n' "$target" >&2

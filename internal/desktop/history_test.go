@@ -24,7 +24,7 @@ func TestMacOSStartupUsesApplicationSupport(t *testing.T) {
 
 func TestWindowsStartupCreatesAndReusesAdjacentDataDirectory(t *testing.T) {
 	root := t.TempDir()
-	executable := filepath.Join(root, "hakolink-desktop.exe")
+	executable := filepath.Join(root, "hakolink.exe")
 	testDataDirectoryRestart(t, filepath.Join(root, "hakolink_data"), func() (string, error) {
 		return portableDataDirectory(executable)
 	})
@@ -76,7 +76,7 @@ func TestWindowsStartupPicksFolderWhenCreationFails(t *testing.T) {
 	}
 	selected := t.TempDir()
 	t.Cleanup(func() { mygo.App.SetPath(mygo.PathUserData, "") })
-	dir, issue := portableDataDirectory(filepath.Join(root, "hakolink-desktop.exe"))
+	dir, issue := portableDataDirectory(filepath.Join(root, "hakolink.exe"))
 	store, err := openDesktopData(dir, issue, func(issue error) (string, error) {
 		if !errors.Is(issue, os.ErrPermission) {
 			t.Fatalf("expected a permission error, got %v", issue)
