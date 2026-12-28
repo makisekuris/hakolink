@@ -12,12 +12,13 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"hakolink/internal/cli"
 	"hakolink/internal/history"
 	"hakolink/internal/lan"
 	"hakolink/internal/share"
 )
 
-func newTestReceiver(t *testing.T, settings LinkSettings) *model {
+func newTestServer(t *testing.T) (*share.Server, *history.Store) {
 	t.Helper()
 	store, err := history.Open("")
 	if err != nil {
@@ -32,7 +33,13 @@ func newTestReceiver(t *testing.T, settings LinkSettings) *model {
 			t.Error(err)
 		}
 	})
-	receiver, err := New(server, t.TempDir(), settings, nil)
+	return server, store
+}
+
+func newTestReceiver(t *testing.T, settings cli.LinkSettings) *model {
+	t.Helper()
+	server, _ := newTestServer(t)
+	receiver, err := NewReceiver(server, t.TempDir(), settings, nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +47,7 @@ func newTestReceiver(t *testing.T, settings LinkSettings) *model {
 }
 
 func TestReceiveLinkKeys(t *testing.T) {
-	m := newTestReceiver(t, LinkSettings{lifetime: share.ReceiveLinkLifetime})
+	m := newTestReceiver(t, cli.LinkSettings{Lifetime: share.ReceiveLinkLifetime})
 	server, directory := m.server, m.directory
 	first := m.state.LinkPath
 	url := server.Links(first)[0].URL
@@ -146,7 +153,7 @@ func TestReceiveLinkKeys(t *testing.T) {
 }
 
 func TestCustomReceiveKey(t *testing.T) {
-	settings, err := ParseLinkSettings("30m", "2", "Ab09")
+	settings, err := cli.ParseLinkSettings("30m", "2", "Ab09")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,7 +218,7 @@ func TestRateUsesFileIDAndElapsedSampleTime(t *testing.T) {
 		{ID: 1, Name: "same", Status: share.ReceiveActive, StartedAt: start, Bytes: 1000, Total: 4000},
 		{ID: 2, Name: "same", Status: share.ReceiveActive, StartedAt: start, Bytes: 400, Total: -1},
 	}
-	m := model{width: 100, sessions: []share.ReceiveSession{
+	m := model{screen: screen{width: 100}, sessions: []share.ReceiveSession{
 		{Files: files}, {Files: []share.ReceivedFile{
 			{ID: 3, Name: "same", Status: share.ReceiveActive, StartedAt: start, Bytes: 200, Total: 600},
 		}},
@@ -249,7 +256,7 @@ func TestRateUsesFileIDAndElapsedSampleTime(t *testing.T) {
 
 func TestLinkFormSpacePreview(t *testing.T) {
 	m := model{
-		width: 140, height: 18, space: share.ReceiveSpace{Available: 100 << 20, Total: 500 << 20},
+		screen: screen{width: 140, height: 18}, space: share.ReceiveSpace{Available: 100 << 20, Total: 500 << 20},
 		form: &linkForm{},
 	}
 	m.form.values[lifetimeField] = "10m"
@@ -279,22 +286,22 @@ func TestLinkFormSpacePreview(t *testing.T) {
 			t.Fatalf("preview missing for %s MiB", tc.maxMiB)
 		}
 	}
-	settings, err := ParseLinkSettings("2h", "auto", "")
-	if err != nil || settings.lifetime != 2*time.Hour || settings.maxBytes != 0 {
+	settings, err := cli.ParseLinkSettings("2h", "auto", "")
+	if err != nil || settings.Lifetime != 2*time.Hour || settings.MaxBytes != 0 {
 		t.Fatalf("automatic settings = %+v, %v", settings, err)
 	}
 	for _, tc := range []struct {
 		available uint64
 		want      int64
 	}{{1234, 1234}, {20 << 30, share.ReceiveDefaultMaxBytes}} {
-		got, err := fileLimit(settings.maxBytes, share.ReceiveSpace{Available: tc.available})
+		got, err := cli.FileLimit(settings.MaxBytes, share.ReceiveSpace{Available: tc.available})
 		if err != nil || got != tc.want {
 			t.Errorf("auto with %d available = %d, %v", tc.available, got, err)
 		}
 	}
 	m.form.values[maxMiBField], m.space.Available = "auto", 0
 	m.layoutHeader()
-	if _, err := fileLimit(settings.maxBytes, m.space); err == nil || !strings.Contains(err.Error(), "没有可用空间") ||
+	if _, err := cli.FileLimit(settings.MaxBytes, m.space); err == nil || !strings.Contains(err.Error(), "没有可用空间") ||
 		!strings.Contains(m.View().Content, err.Error()) {
 		t.Fatal("full volume did not explain why auto cannot open a link")
 	}
@@ -305,10 +312,10 @@ func TestScrollWrappedLinksAndFileDetails(t *testing.T) {
 	m := model{
 		directory:    "/inbox",
 		networkIssue: errors.New("en0\x1b[2J"),
-		links: []share.Link{
+		screen: screen{links: []share.Link{
 			{Network: lan.Address{Label: "无线\x1b]52;c;check\a", Prefix: netip.MustParsePrefix("192.168.10.210/24")}, URL: url},
 			{Network: lan.Loopback(), URL: "http://127.0.0.1:54678/r/AbCd"},
-		},
+		}},
 		state: share.ReceiveSession{
 			LinkPath: "/r/AbCd", ExpiresAt: time.Now().Add(share.ReceiveLinkLifetime), Status: share.ReceiveOpen,
 			Files: []share.ReceivedFile{{
@@ -391,8 +398,8 @@ func TestOtherAddressesCollapseSelection(t *testing.T) {
 	}
 	loopback := share.Link{Network: lan.Loopback(), URL: "http://127.0.0.1:54678/r/AbCd"}
 	m := model{
-		width: 100, height: 20,
-		links: []share.Link{virtual, primary, loopback},
+		screen: screen{width: 100, height: 20,
+			links: []share.Link{virtual, primary, loopback}},
 		state: share.ReceiveSession{Status: share.ReceiveOpen, MaxBytes: 1},
 	}
 	m.setLinks(m.links)
@@ -426,7 +433,7 @@ func TestOtherAddressesCollapseSelection(t *testing.T) {
 }
 
 func TestCopyUsesSelectedVisibleLink(t *testing.T) {
-	m := newTestReceiver(t, LinkSettings{lifetime: share.ReceiveLinkLifetime})
+	m := newTestReceiver(t, cli.LinkSettings{Lifetime: share.ReceiveLinkLifetime})
 	live := m.server.Links(m.state.LinkPath)
 	if len(live) != 1 {
 		t.Fatalf("server links = %+v; want one localhost link", live)

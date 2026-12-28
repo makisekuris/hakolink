@@ -1,4 +1,4 @@
-// Package tui displays incoming HakoLink uploads in a terminal.
+// Package tui displays HakoLink transfers in a terminal.
 package tui
 
 import (
@@ -7,7 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"hakolink/internal/networkview"
+	"hakolink/internal/cli"
 	"hakolink/internal/share"
 )
 
@@ -15,27 +15,18 @@ type model struct {
 	server       *share.Server
 	directory    string
 	networkIssue error
-	settings     LinkSettings
+	settings     cli.LinkSettings
 	space        share.ReceiveSpace
 	form         *linkForm
+	prompt       *sessionPrompt
 
-	state        share.ReceiveSession
-	sessions     []share.ReceiveSession
-	session      int // Index in the newest-first snapshot.
-	revision     uint64
-	links        []share.Link // Primary links first, followed by other links.
-	primaryCount int
-	selected     int
-	showOther    bool
-	opening      bool
-	notice       string
-
+	state    share.ReceiveSession
+	sessions []share.ReceiveSession
+	session  int // Index in the newest-first snapshot.
+	revision uint64
+	opening  bool
+	screen
 	active map[uint64]sample
-
-	width, height int
-	offset        int // First visible line of the combined link and file sections.
-	selectedLine  int
-	header, files []string
 }
 
 type sample struct {
@@ -44,24 +35,19 @@ type sample struct {
 	bytesPerSecond float64
 }
 
-// New opens the terminal's first link on the running server.
-func New(server *share.Server, directory string, settings LinkSettings, networkIssue error) (tea.Model, error) {
+// NewReceiver opens the terminal's first link on the running server.
+func NewReceiver(server *share.Server, directory string, settings cli.LinkSettings, networkIssue error, qr bool) (tea.Model, error) {
 	opened := openLink(server, directory, settings)
 	if opened.err != nil {
 		return nil, opened.err
 	}
 	m := &model{
 		server: server, directory: directory, settings: settings, space: opened.space,
-		networkIssue: networkIssue, width: 80, height: 24,
+		networkIssue: networkIssue, screen: screen{width: 80, height: 24},
 	}
 	m.refresh()
+	m.showQR = qr && len(m.links) > 0
 	return m, nil
-}
-
-type tickMsg struct{}
-
-func (m *model) Init() tea.Cmd {
-	return tea.Tick(500*time.Millisecond, func(time.Time) tea.Msg { return tickMsg{} })
 }
 
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -94,8 +80,15 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.String() == "ctrl+c" {
 			return m, tea.Quit
 		}
+		if m.showQR {
+			return m, m.navigate(msg.String(), m.server, m.state.LinkPath, m.layoutHeader)
+		}
 		if m.form != nil {
 			return m, m.updateForm(msg)
+		}
+		if m.prompt != nil {
+			m.updateSessionPrompt(msg.String())
+			return m, nil
 		}
 		switch msg.String() {
 		case "q":
@@ -113,81 +106,29 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.layoutFiles()
 				m.layoutHeader()
 			}
-		case "a":
-			if m.state.Status == share.ReceiveOpen && m.otherLinkCount() > 0 {
-				m.showOther = !m.showOther
-				if !m.showOther && m.selected >= m.primaryCount {
-					m.selected = 0
-				}
-				m.notice = ""
-				m.layoutHeader()
-				if !m.showOther {
-					m.revealSelection()
-				}
-			}
-		case "c":
-			if m.state.Status == share.ReceiveOpen {
-				m.server.CloseReceive(m.state.LinkPath)
-				m.offset = 0
-				m.refresh()
-			}
-		case "tab", "shift+tab":
-			if n := len(m.visibleLinks()); n > 1 {
-				step := 1
-				if msg.String() == "shift+tab" {
-					step = -1
-				}
-				m.selected = (m.selected + step + n) % n
-				m.notice = ""
-				m.layoutHeader()
-				m.revealSelection()
-			}
-		case "y":
-			// The displayed link can expire between a refresh and this keypress.
-			visible := m.visibleLinks()
-			if len(visible) > 0 && slices.Contains(m.server.Links(m.state.LinkPath), visible[m.selected]) {
-				m.notice = "已请求终端复制所选链接"
-				m.layoutHeader()
-				m.revealSelection()
-				return m, tea.SetClipboard(visible[m.selected].URL)
-			}
-			m.refresh()
+		case "c", "o", "r", "d":
+			m.sessionAction(msg.String())
 		default:
-			m.scroll(msg.String())
+			return m, m.navigate(msg.String(), m.server, m.state.LinkPath, m.layoutHeader)
 		}
 	}
 	return m, nil
 }
 
-func (m *model) visibleLinks() []share.Link {
-	if m.showOther {
-		return m.links
-	}
-	return m.links[:m.primaryCount]
-}
-
-func (m *model) otherLinkCount() int {
-	return len(m.links) - m.primaryCount
-}
-
-func (m *model) setLinks(links []share.Link) {
-	primary, other := networkview.GroupLinks(links, nil)
-	m.links = append(primary, other...)
-	m.primaryCount = len(primary)
-	m.selected, m.showOther, m.notice = 0, false, ""
-}
-
 func (m *model) refresh() {
 	revision := m.server.ReceiveRevision()
-	changed := len(m.files) == 0 || revision != m.revision
+	changed := m.sessions == nil || revision != m.revision
 	if changed {
 		m.sessions = m.server.ReceiveSnapshot()
-		if len(m.sessions) > 0 {
-			index := slices.IndexFunc(m.sessions, func(s share.ReceiveSession) bool {
-				return s.LinkPath == m.state.LinkPath
-			})
-			m.selectSession(max(0, index))
+		index := slices.IndexFunc(m.sessions, func(s share.ReceiveSession) bool {
+			return s.LinkPath == m.state.LinkPath
+		})
+		if index < 0 {
+			// After removal keep the nearest row in the newest-first list.
+			index = max(0, min(m.session, len(m.sessions)-1))
+			m.offset = 0
 		}
+		m.selectSession(index)
 		m.revision = revision
 	}
 
@@ -200,9 +141,19 @@ func (m *model) refresh() {
 }
 
 func (m *model) selectSession(index int) {
-	state := m.sessions[index]
+	var state share.ReceiveSession
+	if len(m.sessions) > 0 {
+		state = m.sessions[index]
+	}
 	if state.LinkPath != m.state.LinkPath || state.Status != m.state.Status {
-		m.setLinks(m.server.Links(state.LinkPath))
+		var links []share.Link
+		if state.Status == share.ReceiveOpen {
+			links = m.server.Links(state.LinkPath)
+		}
+		m.setLinks(links)
+		if p := m.prompt; p != nil && (p.path != state.LinkPath || !p.remove) {
+			m.prompt, m.offset, m.notice = nil, 0, "会话状态已变更，操作已取消。"
+		}
 	}
 	m.state, m.session = state, index
 }
@@ -229,32 +180,4 @@ func transferRate(bytes int64, elapsed time.Duration) float64 {
 		return -1
 	}
 	return float64(bytes) / elapsed.Seconds()
-}
-
-func (m *model) pageSize() int  { return max(1, m.height-1) }
-func (m *model) maxOffset() int { return max(0, len(m.header)+len(m.files)-m.pageSize()) }
-func (m *model) clampOffset()   { m.offset = min(max(0, m.offset), m.maxOffset()) }
-
-func (m *model) scroll(key string) {
-	switch key {
-	case "up":
-		m.offset--
-	case "down":
-		m.offset++
-	case "pgup":
-		m.offset -= m.pageSize()
-	case "pgdown":
-		m.offset += m.pageSize()
-	case "home":
-		m.offset = 0
-	case "end":
-		m.offset = m.maxOffset()
-	}
-	m.clampOffset()
-}
-
-func (m *model) revealSelection() {
-	if m.selectedLine < m.offset || m.selectedLine+1 >= m.offset+m.pageSize() {
-		m.offset = min(m.selectedLine, m.maxOffset())
-	}
 }

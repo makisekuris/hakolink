@@ -169,6 +169,8 @@ func (s *Server) serveUpload(w http.ResponseWriter, r *http.Request, auth receiv
 		case errors.Is(err, errReceiveUnavailable):
 			http.NotFound(w, r)
 			return
+		case errors.Is(err, errReceiveBusy):
+			status = http.StatusConflict
 		case errors.Is(err, os.ErrDeadlineExceeded):
 			status = http.StatusRequestTimeout
 		case errors.Is(err, errReceiveFirstByte):

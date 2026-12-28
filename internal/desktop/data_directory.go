@@ -7,36 +7,19 @@ import (
 	"path/filepath"
 	"runtime"
 
-	"github.com/adrg/xdg"
+	"hakolink/internal/datadir"
 )
 
 func defaultDataDirectory() (string, error) {
-	switch runtime.GOOS {
-	case "linux":
-		// xdg uses / as the home directory when HOME is missing.
-		if !filepath.IsAbs(os.Getenv("XDG_DATA_HOME")) && !filepath.IsAbs(os.Getenv("HOME")) {
-			return "", errors.New("无法确定数据目录，请将 XDG_DATA_HOME 或 HOME 设为绝对路径")
-		}
-		return ensureDataDirectory(filepath.Join(xdg.DataHome, "hakolink"), os.MkdirAll)
-	case "darwin":
-		base, err := os.UserConfigDir()
-		if err != nil {
-			return "", err
-		}
-		return ensureDataDirectory(filepath.Join(base, appName), os.MkdirAll)
-	}
-	executable, err := os.Executable()
+	dir, err := datadir.Default()
 	if err != nil {
 		return "", err
 	}
-	return portableDataDirectory(executable)
-}
-
-func portableDataDirectory(executable string) (string, error) {
-	if !filepath.IsAbs(executable) {
-		return "", fmt.Errorf("程序路径 %q 必须是绝对路径", executable)
+	mkdir := os.Mkdir
+	if runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
+		mkdir = os.MkdirAll
 	}
-	return ensureDataDirectory(filepath.Join(filepath.Dir(executable), "hakolink_data"), os.Mkdir)
+	return ensureDataDirectory(dir, mkdir)
 }
 
 func ensureDataDirectory(dir string, mkdir func(string, os.FileMode) error) (string, error) {

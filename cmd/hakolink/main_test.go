@@ -6,18 +6,20 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/adrg/xdg"
 
 	"hakolink/internal/buildinfo"
+	"hakolink/internal/cli"
+	"hakolink/internal/history"
 	"hakolink/internal/share"
-	"hakolink/internal/tui"
 )
 
 func TestReceiveOptions(t *testing.T) {
-	defaultSettings, err := tui.ParseLinkSettings("10m", "auto", "")
+	defaultSettings, err := cli.ParseLinkSettings("10m", "auto", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,7 +30,7 @@ func TestReceiveOptions(t *testing.T) {
 			t.Fatalf("parseOptions(%q) = %+v, %v", args, options, err)
 		}
 	}
-	settings, err := tui.ParseLinkSettings("never", "15360", "aB09")
+	settings, err := cli.ParseLinkSettings("never", "15360", "aB09")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,6 +108,18 @@ func TestCommandDiagnostics(t *testing.T) {
 		want string
 	}{
 		{"help", []string{"--help"}, 0, "--dir"},
+		{"share help", []string{"share", "--help"}, 0, "--max-downloads"},
+		{"share missing paths", []string{"share", "--qr"}, 2, "文件或文件夹"},
+		{"empty path", []string{"share", ""}, 2, "文件或文件夹"},
+		{"share fractional hour", []string{"share", "file", "--lifetime", "90m"}, 2, "有效期"},
+		{"share zero duration", []string{"share", "file", "--lifetime=0h"}, 2, "有效期"},
+		{"share duration overflow", []string{"share", "file", "--lifetime=3000000h"}, 2, "有效期"},
+		{"share zero downloads", []string{"share", "file", "--max-downloads=0"}, 2, "下载次数"},
+		{"share downloads overflow", []string{"share", "file", "--max-downloads=18446744073709551616"}, 2, "下载次数"},
+		{"share once conflict", []string{"share", "--once", "file", "--max-downloads=2"}, 2, "--once"},
+		{"share nonterminal", []string{"share", destination}, 1, "交互终端"},
+		{"share with receive flags", []string{"share", "file", "--key", "abc1"}, 2, "key"},
+		{"interactive receive once", []string{"receive", "--once"}, 2, "once"},
 		{"receive help", []string{"receive", "-h"}, 0, "--port"},
 		{"permanent link help", []string{"receive", "--help"}, 0, share.ReceiveNoExpiryNotice},
 		{"limit help", []string{"--help"}, 0, "--max-mib"},
@@ -151,5 +165,25 @@ func TestCommandDiagnostics(t *testing.T) {
 	}
 	if _, err := os.Stat(destination); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("receive created a directory without a terminal: %v", err)
+	}
+}
+
+func TestShareOptions(t *testing.T) {
+	opts, err := parseOptions([]string{"share", "--port", "0", "a file", "--qr", "--lifetime=2h", "folder", "--max-downloads", "3", "--", "-report", "--once"})
+	if err != nil || opts.port != 0 || !opts.qr || opts.once || opts.limits != (history.ShareLimits{LifetimeHours: 2, MaxRequests: 3}) ||
+		!slices.Equal(opts.paths, []string{"a file", "folder", "-report", "--once"}) {
+		t.Fatalf("mixed flags and literal paths = %+v, %v", opts, err)
+	}
+	for _, args := range [][]string{{"share", "file", "--once"}, {"share", "--once", "--lifetime=never", "file"}} {
+		opts, err := parseOptions(args)
+		if err != nil || opts.port != share.DefaultPort || !opts.once || !opts.limits.SingleUse() || opts.limits.LifetimeHours != 0 {
+			t.Fatalf("parseOptions(%q) = %+v, %v", args, opts, err)
+		}
+	}
+	for _, args := range [][]string{{"--qr"}, {"receive", "--qr"}} {
+		opts, err := parseOptions(args)
+		if err != nil || !opts.qr || len(opts.paths) != 0 {
+			t.Fatalf("parseOptions(%q) = %+v, %v", args, opts, err)
+		}
 	}
 }

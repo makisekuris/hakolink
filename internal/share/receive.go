@@ -37,8 +37,9 @@ type ReceivedFile struct {
 type ReceiveOptions struct {
 	Directory string
 	Key       string        // Empty selects an unused random key.
-	Lifetime  time.Duration // Zero keeps the link open until revocation or server shutdown.
+	Lifetime  time.Duration // Zero sets no deadline.
 	MaxBytes  int64
+	Once      bool // Accept one upload at a time and close permanently after the first save.
 	OnStart   func(ReceivedFile)
 }
 
@@ -73,8 +74,14 @@ type receiveSession struct {
 	ReceiveSession // Files are appended in admission order under the server lock.
 	uploadToken    string
 	onStart        func(ReceivedFile)
+	once           bool
 	inFlight       int
 	removed        bool
+}
+
+// A single-use session can append another record only after a failed upload.
+func (session *receiveSession) singleUploadIs(status ReceiveStatus) bool {
+	return session.once && len(session.Files) > 0 && session.Files[len(session.Files)-1].Status == status
 }
 
 // New and renewed links both use a zero deadline for an unlimited lifetime.
@@ -156,6 +163,7 @@ func (s *Server) OpenReceive(options ReceiveOptions) (string, error) {
 		},
 		uploadToken: rand.Text(),
 		onStart:     options.OnStart,
+		once:        options.Once,
 	}
 	s.inbox.byPath[path] = session
 	s.inbox.sessions = append(s.inbox.sessions, session)
@@ -183,7 +191,7 @@ func (s *Server) SetReceiveOpen(linkPath string, open bool) bool {
 		return true
 	}
 	in.expire(session, now)
-	if session.Status == ReceiveExpired {
+	if session.Status == ReceiveExpired || session.singleUploadIs(ReceiveSaved) {
 		return false
 	}
 	if session.Status == ReceiveRevoked {
@@ -213,7 +221,7 @@ func (s *Server) RenewReceive(linkPath string, lifetime time.Duration) bool {
 
 	now := time.Now()
 	s.inbox.expire(session, now)
-	if session.Status != ReceiveExpired {
+	if session.Status != ReceiveExpired || session.singleUploadIs(ReceiveSaved) {
 		return false
 	}
 

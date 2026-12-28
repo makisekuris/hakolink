@@ -5,10 +5,7 @@ import (
 	"math"
 	"path/filepath"
 	"slices"
-	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -16,36 +13,6 @@ import (
 	"hakolink/internal/share"
 	"hakolink/internal/transferfmt"
 )
-
-var (
-	heading = ansi.NewStyle().Bold()
-	accent  = ansi.NewStyle().Bold().ForegroundColor(ansi.Cyan)
-	saved   = ansi.NewStyle().ForegroundColor(ansi.Green)
-	warning = ansi.NewStyle().ForegroundColor(ansi.Yellow)
-	failed  = ansi.NewStyle().ForegroundColor(ansi.Red)
-)
-
-type rows struct {
-	width int
-	lines []string
-}
-
-// Sanitize values before adding any styles. Filenames, paths, interface labels
-// and errors can contain terminal escapes, line breaks or direction overrides.
-func (r *rows) add(text string, style ansi.Style) {
-	text = strings.Map(func(c rune) rune {
-		if unicode.IsControl(c) || unicode.Is(unicode.Bidi_Control, c) || c == '\u2028' || c == '\u2029' {
-			return utf8.RuneError
-		}
-		return c
-	}, text)
-	for line := range strings.SplitSeq(ansi.Hardwrap(text, r.width, true), "\n") {
-		if r.width == 1 {
-			line = ansi.Truncate(line, 1, "…")
-		}
-		r.lines = append(r.lines, style.Styled(line))
-	}
-}
 
 func (m *model) layoutHeader() {
 	r := rows{width: m.width}
@@ -67,13 +34,13 @@ func (m *model) layoutHeader() {
 		m.clampOffset()
 		return
 	}
-	if len(m.sessions) > 1 {
+	if len(m.sessions) > 1 && m.prompt == nil {
 		r.add(fmt.Sprintf("会话 %d / %d   ←/→ 切换会话", len(m.sessions)-m.session, len(m.sessions)), heading)
 	}
 	switch {
+	case m.prompt != nil:
+		m.layoutSessionPrompt(&r)
 	case m.state.Status == share.ReceiveOpen:
-		links := m.visibleLinks()
-		otherCount := m.otherLinkCount()
 		if m.state.ExpiresAt.IsZero() {
 			r.add("接收链接  ·  不自动失效", heading)
 			r.add(share.ReceiveNoExpiryNotice, warning)
@@ -83,39 +50,22 @@ func (m *model) layoutHeader() {
 				m.state.ExpiresAt.Local().Format(time.DateTime), seconds/60, seconds%60), heading)
 		}
 		m.addFileLimit(&r, m.state.MaxBytes)
-		for i, link := range links {
-			marker := "  "
-			var style ansi.Style
-			if i == m.selected {
-				marker, style, m.selectedLine = "› ", accent, len(r.lines)
-			}
-			address := link.Network
-			label := address.DisplayName()
-			if !address.Prefix.Addr().IsLoopback() {
-				label += "  " + address.Prefix.Masked().String()
-			}
-			r.add(marker+label, style)
-			// A URL on its own line is selectable without its network label.
-			r.add(link.URL, nil)
-		}
-		actions := "y 复制所选链接   c 关闭当前链接   n 新建链接"
-		if len(links) > 1 {
-			actions = "Tab 切换网络   " + actions
-		}
-		if otherCount > 0 {
-			toggle := fmt.Sprintf("a 展开其他地址（%d）", otherCount)
-			if m.showOther {
-				toggle = "a 收起其他地址"
-			}
-			actions = toggle + "   " + actions
-		}
-		r.add(actions, nil)
+		m.addLinks(&r)
+		r.add("c 关闭当前链接   d 移除会话   n 新建链接", nil)
 	case m.state.Status == share.ReceiveExpired:
-		r.add("接收链接已到期。按 n 开启新链接。", heading)
+		r.add("接收链接已到期", heading)
+		r.add("r 续期   d 移除会话   n 新建链接", nil)
+	case m.state.Status == share.ReceiveRevoked:
+		deadline := "原链接不自动失效"
+		if !m.state.ExpiresAt.IsZero() {
+			deadline = m.state.ExpiresAt.Local().Format(time.DateTime) + " 到期"
+		}
+		r.add("接收链接已关闭  ·  "+deadline, heading)
+		r.add("o 重新开启原链接   d 移除会话   n 新建链接", nil)
 	default:
-		r.add("接收链接已关闭。按 n 开启新链接。", heading)
+		r.add("暂无接收会话。按 n 新建链接。", heading)
 	}
-	if m.state.Status != share.ReceiveOpen && slices.ContainsFunc(m.state.Files, func(file share.ReceivedFile) bool {
+	if m.prompt == nil && m.state.Status != share.ReceiveOpen && slices.ContainsFunc(m.state.Files, func(file share.ReceivedFile) bool {
 		return file.Status == share.ReceiveActive
 	}) {
 		r.add("已开始的上传会继续。", nil)
@@ -144,6 +94,10 @@ func (m *model) addFileLimit(r *rows, limit int64) {
 }
 
 func (m *model) layoutFiles() {
+	if m.state.Status == "" && len(m.state.Files) == 0 {
+		m.files = nil
+		return
+	}
 	r := rows{width: m.width}
 	r.add(fmt.Sprintf("本会话接收记录（%d）", len(m.state.Files)), heading)
 	if len(m.state.Files) == 0 {
@@ -191,48 +145,30 @@ func (m *model) layoutFiles() {
 }
 
 func progress(file share.ReceivedFile) string {
-	received := transferfmt.Bytes(float64(file.Bytes))
 	if file.Total < 0 {
-		return "已接收 " + received + "（总大小未知）"
+		return "已接收 " + transferfmt.Bytes(float64(file.Bytes)) + "（总大小未知）"
 	}
-	_, percent := transferfmt.Progress(uint64(file.Bytes), uint64(file.Total))
-	text := fmt.Sprintf("%s / %s  %d%%", received, transferfmt.Bytes(float64(file.Total)), percent)
-	if file.Status == share.ReceiveActive {
-		filled := percent / 10
-		text = "[" + strings.Repeat("#", filled) + strings.Repeat("-", 10-filled) + "] " + text
-	}
-	return text
+	return progressBar(uint64(file.Bytes), uint64(file.Total), file.Status == share.ReceiveActive)
 }
 
 func (m *model) View() tea.View {
-	var content strings.Builder
-	for line := 0; line < m.pageSize(); line++ {
-		if line > 0 {
-			content.WriteByte('\n')
+	var footer string
+	if m.form != nil {
+		footer = "输入替换当前值   Tab/Shift+Tab 切换字段   Enter 开启   Esc 取消   ↑↓ 滚动"
+		if ansi.StringWidth(footer) > m.width {
+			footer = "Tab 切换  ↵ 开启  Esc 取消"
 		}
-		i := m.offset + line
-		switch {
-		case i < len(m.header):
-			content.WriteString(m.header[i])
-		case i-len(m.header) < len(m.files):
-			content.WriteString(m.files[i-len(m.header)])
+	} else if m.prompt != nil {
+		footer = "←/→ 选择有效期   Enter 续期   Esc 取消   ↑↓ 滚动"
+		if m.prompt.remove {
+			footer = "Enter 确认移除   Esc 取消   ↑↓ 滚动"
 		}
-	}
-	if m.height > 1 {
-		footer := "↑↓ 滚动   PgUp/PgDn 翻页   Home/End 首尾   q/Ctrl+C 退出"
-		if m.form != nil {
-			footer = "输入替换当前值   Tab/Shift+Tab 切换字段   Enter 开启   Esc 取消   ↑↓ 滚动"
-			if ansi.StringWidth(footer) > m.width {
-				footer = "Tab 切换  ↵ 开启  Esc 取消"
+		if ansi.StringWidth(footer) > m.width {
+			footer = "↵ 确认  Esc 取消"
+			if !m.prompt.remove {
+				footer += "  ←/→ 选择"
 			}
-		} else if ansi.StringWidth(footer) > m.width {
-			footer = "↑↓ 滚动   q 退出"
 		}
-		content.WriteByte('\n')
-		content.WriteString(ansi.Truncate(footer, m.width, ""))
 	}
-	view := tea.NewView(content.String())
-	view.AltScreen = true
-	view.WindowTitle = "HakoLink · 接收文件"
-	return view
+	return m.screen.view("接收文件", footer)
 }

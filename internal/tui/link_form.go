@@ -8,6 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"hakolink/internal/cli"
 	"hakolink/internal/share"
 )
 
@@ -31,13 +32,13 @@ type linkForm struct {
 }
 
 func (m *model) startForm() {
-	lifetime := m.settings.lifetime.String()
-	if m.settings.lifetime == 0 {
+	lifetime := m.settings.Lifetime.String()
+	if m.settings.Lifetime == 0 {
 		lifetime = "never"
 	}
-	maxMiB := AutoMaxMiB
-	if m.settings.maxBytes != 0 {
-		maxMiB = strconv.FormatInt(m.settings.maxBytes>>20, 10)
+	maxMiB := cli.AutoMaxMiB
+	if m.settings.MaxBytes != 0 {
+		maxMiB = strconv.FormatInt(m.settings.MaxBytes>>20, 10)
 	}
 	m.form = &linkForm{replace: true}
 	m.form.values[lifetimeField], m.form.values[maxMiBField] = lifetime, maxMiB
@@ -81,7 +82,7 @@ func (m *model) updateForm(key tea.KeyPressMsg) tea.Cmd {
 		f.values[f.focus] = ""
 		f.replace, f.issue = false, ""
 	case "enter":
-		settings, err := ParseLinkSettings(f.values[lifetimeField], f.values[maxMiBField], f.values[keyField])
+		settings, err := cli.ParseLinkSettings(f.values[lifetimeField], f.values[maxMiBField], f.values[keyField])
 		if err != nil {
 			f.issue = err.Error()
 			break
@@ -119,8 +120,8 @@ func (m *model) layoutForm(r *rows) {
 	if strings.TrimSpace(f.values[lifetimeField]) == "never" {
 		r.add(share.ReceiveNoExpiryNotice, warning)
 	}
-	if size, err := parseMaxMiB(f.values[maxMiBField]); err == nil && m.space.Total > 0 {
-		limit, err := fileLimit(size, m.space)
+	if size, err := cli.ParseMaxMiB(f.values[maxMiBField]); err == nil && m.space.Total > 0 {
+		limit, err := cli.FileLimit(size, m.space)
 		if err == nil {
 			m.addFileLimit(r, limit)
 		} else if f.issue == "" {
