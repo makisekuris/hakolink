@@ -8,6 +8,8 @@ HakoLink is a file-sharing tool for local networks, built with Go and MyGo. From
 
 </div>
 
+[GitHub Releases](https://github.com/makisekuris/hakolink/releases) lists the available builds. Choose a `hakolink-` archive for the desktop app or a `hako-` archive for the CLI. Both use the same version. Check the archive against `SHA256SUMS` before extracting it.
+
 ## Desktop app
 
 Run `make desktop` to build HakoLink under `dist/<os>-<arch>/`. Open `HakoLink.app` on macOS, `hakolink.exe` on Windows or `hakolink` on Linux. Run `make build` to build both the app and the CLI.

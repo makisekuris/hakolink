@@ -66,18 +66,21 @@ jobs:
         run: |
           assets=()
           for platform in darwin linux windows; do
-            extension=zip
-            if [[ "$platform" == linux ]]; then
-              extension=tar.gz
-            fi
+            case "$platform" in
+              darwin)  desktop_ext=zip;    cli_ext=tar.gz ;;
+              linux)   desktop_ext=tar.gz; cli_ext=tar.gz ;;
+              windows) desktop_ext=zip;    cli_ext=zip ;;
+            esac
             for architecture in amd64 arm64; do
-              asset="hakolink-${RELEASE_TAG}-desktop-${platform}-${architecture}.${extension}"
-              if [[ ! -f "$asset" || ! -s "$asset" ]]; then
-                printf 'Missing or empty release package %s.\n' "$asset" >&2
-                exit 1
-              fi
-              assets+=("$asset")
+              target="${RELEASE_TAG}-${platform}-${architecture}"
+              assets+=("hakolink-$target.$desktop_ext" "hako-$target.$cli_ext")
             done
+          done
+          for asset in "${assets[@]}"; do
+            if [[ ! -f "$asset" || ! -s "$asset" ]]; then
+              printf 'Missing or empty release package %s.\n' "$asset" >&2
+              exit 1
+            fi
           done
 
           shopt -s dotglob
@@ -102,7 +105,11 @@ jobs:
               exit 0
               ;;
             true) ;;
-            '') gh release create "$RELEASE_TAG" --draft --verify-tag --generate-notes "${release_flags[@]}" ;;
+            '')
+              gh release create "$RELEASE_TAG" --draft --verify-tag --generate-notes \
+                --notes 'Choose **hakolink** for the desktop app or **hako** for the CLI. If your scripts used the old `hakolink` command, update them to run `hako`.' \
+                "${release_flags[@]}"
+              ;;
             *)
               printf 'Expected at most one GitHub Release for %s.\n' "$RELEASE_TAG" >&2
               exit 1
