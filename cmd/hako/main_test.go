@@ -108,6 +108,9 @@ func TestCommandDiagnostics(t *testing.T) {
 		want string
 	}{
 		{"help", []string{"--help"}, 0, "--dir"},
+		{"receive usage", []string{"--help"}, 0, "hako [receive]"},
+		{"share usage", []string{"--help"}, 0, "hako share"},
+		{"version usage", []string{"--help"}, 0, "hako --version"},
 		{"share help", []string{"share", "--help"}, 0, "--max-downloads"},
 		{"share missing paths", []string{"share", "--qr"}, 2, "文件或文件夹"},
 		{"empty path", []string{"share", ""}, 2, "文件或文件夹"},

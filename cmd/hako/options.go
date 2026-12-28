@@ -41,7 +41,7 @@ func parseOptions(args []string) (options, error) {
 	if len(args) > 0 && (args[0] == "receive" || args[0] == "share") {
 		command, args = args[0], args[1:]
 	}
-	flags := flag.NewFlagSet("hakolink "+command, flag.ContinueOnError)
+	flags := flag.NewFlagSet("hako "+command, flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	flags.BoolVar(&opts.qr, "qr", false, "")
 	flags.BoolVar(&opts.headless, "headless", false, "")

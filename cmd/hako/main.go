@@ -23,9 +23,9 @@ func usage(w io.Writer) {
 	fmt.Fprintf(w, `通过局域网共享文件或接收上传。默认在交互终端运行。
 
 用法
-  hakolink share [选项] 文件或文件夹...
-  hakolink [receive] [选项]
-  hakolink --version
+  hako share [选项] 文件或文件夹...
+  hako [receive] [选项]
+  hako --version
 
 通用选项
   --port PORT  首选 HTTP 端口，默认为 %d。指定 0 或首选端口被占用时使用空闲端口。

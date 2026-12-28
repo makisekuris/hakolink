@@ -16,7 +16,7 @@ build: cli desktop
 
 cli:
 	mkdir -p "$(OUT)"
-	CGO_ENABLED=0 GOOS=$(GOOS) GOARCH=$(GOARCH) $(GO) build -trimpath -o "$(OUT)/hakolink$(EXE)" ./cmd/hakolink
+	CGO_ENABLED=0 GOOS=$(GOOS) GOARCH=$(GOARCH) $(GO) build -trimpath -o "$(OUT)/hako$(EXE)" ./cmd/hako
 
 desktop:
 ifeq ($(GOOS),darwin)

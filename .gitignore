@@ -8,6 +8,7 @@ AGENTS.md
 
 # Build and test outputs
 /dist/
+/hako
 /hakolink
 /hakolink-desktop
 *.exe
